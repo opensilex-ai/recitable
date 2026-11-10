@@ -1,0 +1,2 @@
+{"timestamp": "2026-10-31T08:00:00.000Z", "type": "session_meta", "payload": {"id": "dddddddd-dddd-dddd-dddd-dddddddddddd", "source": {"subagent": {"thread_spawn": {}}}, "originator": "codex-tui", "cwd": "/tmp/x"}}
+{"timestamp": "2026-10-31T08:00:01.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Subagent run."}]}}

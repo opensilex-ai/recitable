@@ -1,0 +1,27 @@
+{
+  "recall_files": {
+    "table": "memu_recall_files",
+    "columns": [
+      "id",
+      "track",
+      "name",
+      "description",
+      "content"
+    ]
+  },
+  "segments": {
+    "table": "memu_recall_file_segments",
+    "columns": [
+      "recall_file_id",
+      "track",
+      "text"
+    ]
+  },
+  "resources": {
+    "table": "memu_resources",
+    "columns": [
+      "id"
+    ]
+  },
+  "observed_journal_mode": "delete"
+}

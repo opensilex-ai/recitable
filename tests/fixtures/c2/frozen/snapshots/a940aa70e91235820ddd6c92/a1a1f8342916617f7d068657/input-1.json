@@ -1,0 +1,12 @@
+[
+ {
+  "hash": "116c0164ce214c8794b63cad",
+  "role": "user",
+  "text": "FACT:prefers-trash-cleanup|User moves files to the Trash instead of deleting them.|The user moves files to the Trash instead of deleting them."
+ },
+ {
+  "hash": "840e94d1c3272f5b8a579b34",
+  "role": "assistant",
+  "text": "Done."
+ }
+]

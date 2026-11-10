@@ -1,0 +1,8 @@
+(version 1)
+(allow default)
+(deny file-read* file-write* (subpath (param "HOME_DIR")))
+(deny file-read* file-write* (subpath "/private/tmp") (subpath "/private/var/folders"))
+(allow file-read* (literal (param "HOME_DIR")) (literal (param "REVIEW_DIR"))
+  (literal (string-append (param "REVIEW_DIR") "/judge")) (literal (param "RUN_DIR")))
+(allow file-read* file-write* (subpath (param "CODEX_HOME_DIR")) (subpath (param "BATCH_DIR")))
+(allow file-read-metadata (path-ancestors (param "CODEX_HOME_DIR")))

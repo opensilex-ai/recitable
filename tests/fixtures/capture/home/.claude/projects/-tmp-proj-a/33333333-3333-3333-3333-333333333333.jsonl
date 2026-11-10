@@ -1,0 +1,4 @@
+{"type": "user", "isMeta": false, "isSidechain": false, "entrypoint": "cli", "sessionId": "33333333-3333-3333-3333-333333333333", "timestamp": "2026-11-01T12:00:00.000Z", "uuid": "m1", "cwd": "/tmp/x", "message": {"role": "user", "content": "Start here."}}
+not json at all
+{"type": "mystery-record", "x": 1}
+{"type": "user", "isMeta": false, "isSidechain": false, "entrypoint": "cli", "sessionId": "33333333-3333-3333-3333-333333333333", "timestamp": "2026-11-01T12:00:03.000Z", "uuid": "m2", "cwd": "/tmp/x", "message": {"role": "user", "content": "No newline at end"}}

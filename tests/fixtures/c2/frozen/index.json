@@ -1,0 +1,14 @@
+{
+ "sentinel": "SENTINEL-c2-7f3a9e",
+ "skeys": {
+  "tA1": "bedd03577e84b21da4596a8b",
+  "tA2": "a1a1f8342916617f7d068657",
+  "tB1": "fa35dfb01889a3b8017d1ac7",
+  "tC1": "cb08369f9459ec4884c9a898"
+ },
+ "tkeys": {
+  "tA": "a940aa70e91235820ddd6c92",
+  "tB": "f63ddcfd6fd537d3b4df2be4",
+  "tC": "c5e0bcf36e1ea2b0f60473aa"
+ }
+}

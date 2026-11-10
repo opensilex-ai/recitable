@@ -1,0 +1,12 @@
+{"timestamp": "2026-11-01T10:00:00.000Z", "type": "session_meta", "payload": {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "source": "cli", "originator": "codex-tui", "cwd": "/tmp/x"}}
+{"timestamp": "2026-11-01T10:00:01.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Use pnpm, not npm."}]}}
+{"timestamp": "2026-11-01T10:00:02.000Z", "type": "response_item", "payload": {"type": "reasoning", "summary": []}}
+{"timestamp": "2026-11-01T10:00:03.000Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Noted."}]}}
+{"timestamp": "2026-11-01T10:00:04.000Z", "type": "event_msg", "payload": {"type": "task_complete"}}
+{"timestamp": "2026-11-01T10:00:05.000Z", "type": "response_item", "payload": {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "hook context"}]}}
+{"timestamp": "2026-11-01T10:00:06.000Z", "type": "response_item", "payload": {"type": "agent_message", "author": "a", "recipient": "b", "content": [{"type": "input_text", "text": "x"}]}}
+{"timestamp": "2026-11-01T10:00:07.000Z", "type": "turn_context", "payload": {"cwd": "/tmp/x"}}
+{"timestamp": "2026-11-01T10:00:08.000Z", "type": "compacted", "payload": {}}
+{"timestamp": "2026-11-01T10:00:09.000Z", "type": "response_item", "payload": {"type": "function_call", "name": "shell", "arguments": "{}"}}
+{"timestamp": "2026-11-01T10:00:10.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<environment_context>\ncwd: /tmp/x\n</environment_context>"}]}}
+{"timestamp": "2026-11-01T10:00:11.000Z", "type": "session_meta", "payload": {"id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "source": "cli", "originator": "codex-tui", "cwd": "/tmp/x"}}

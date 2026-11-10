@@ -1,0 +1,8 @@
+# One Python regex per line, matched with re.search and re.MULTILINE against a user turn's text. A match drops the turn.
+^DISPATCH\s+\S+
+Dispatch\s+`[^`]+`
+Dispatch:\s*\S+
+You MUST write your complete reply
+PLAN-APPROVED\s+or
+IMPL-APPROVED\s+or
+herdr agent

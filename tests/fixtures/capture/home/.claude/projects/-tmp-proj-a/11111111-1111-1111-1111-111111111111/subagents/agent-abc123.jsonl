@@ -1,0 +1,1 @@
+{"type": "user", "isMeta": false, "isSidechain": true, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:30.000Z", "uuid": "sa1", "cwd": "/tmp/x", "message": {"role": "user", "content": "Subagent chatter."}}

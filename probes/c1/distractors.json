@@ -1,0 +1,326 @@
+{
+ "version": 1,
+ "seed": 20261104,
+ "records": [
+  {
+   "key": "d01",
+   "description": "The name of the user's printer.",
+   "body": "The user's printer is called Quince-{nonce}."
+  },
+  {
+   "key": "d02",
+   "description": "Where the user's router admin page is.",
+   "body": "The user's home router admin page is at http://Gentian-{nonce}.lan."
+  },
+  {
+   "key": "d03",
+   "description": "The user's gym locker.",
+   "body": "The user's gym locker is number Cedar-{nonce}."
+  },
+  {
+   "key": "d04",
+   "description": "The user's favourite podcast.",
+   "body": "The user's favourite podcast feed is Yucca-{nonce}.fm."
+  },
+  {
+   "key": "d05",
+   "description": "Where the user buys coffee beans.",
+   "body": "The user orders coffee beans from the roaster Violet-{nonce}."
+  },
+  {
+   "key": "d06",
+   "description": "The user's password manager vault.",
+   "body": "The user's password manager vault is named Lilac-{nonce}."
+  },
+  {
+   "key": "d07",
+   "description": "The user's focus playlist.",
+   "body": "The user's focus playlist is called Elder-{nonce}."
+  },
+  {
+   "key": "d08",
+   "description": "The Bluetooth name of the user's phone.",
+   "body": "The user's phone is named Dahlia-{nonce} in Bluetooth."
+  },
+  {
+   "key": "d09",
+   "description": "The user's shell prompt theme.",
+   "body": "The user's shell prompt theme is Juniper-{nonce}."
+  },
+  {
+   "key": "d10",
+   "description": "The user's work browser profile.",
+   "body": "The user's work browser profile is Willow-{nonce}."
+  },
+  {
+   "key": "d11",
+   "description": "Where the user's dotfiles live.",
+   "body": "The user's dotfiles repo is github.com/Fir-{nonce}/dotfiles."
+  },
+  {
+   "key": "d12",
+   "description": "Where the user's photo library is.",
+   "body": "The user's photo library lives on the drive Peony-{nonce}."
+  },
+  {
+   "key": "d13",
+   "description": "The user's afternoon tea.",
+   "body": "The user drinks a tea blend called Vetch-{nonce} in the afternoon."
+  },
+  {
+   "key": "d14",
+   "description": "The user's road bike.",
+   "body": "The user's road bike is a Holly-{nonce} frame."
+  },
+  {
+   "key": "d15",
+   "description": "The user's monitor colour profile.",
+   "body": "The user's external monitor profile is Iris-{nonce}."
+  },
+  {
+   "key": "d16",
+   "description": "Where the user files newsletters.",
+   "body": "The user filters newsletters into the mail folder Pine-{nonce}."
+  },
+  {
+   "key": "d17",
+   "description": "The user's family calendar.",
+   "body": "The user's shared family calendar is Cosmos-{nonce}."
+  },
+  {
+   "key": "d18",
+   "description": "Where the user parks.",
+   "body": "The user's car is parked in garage spot Acacia-{nonce}."
+  },
+  {
+   "key": "d19",
+   "description": "The user's team chat workspace.",
+   "body": "The user's team chat workspace is Wisteria-{nonce}.slack.com."
+  },
+  {
+   "key": "d20",
+   "description": "What the user is reading.",
+   "body": "The user is reading a book series called Sedge-{nonce}."
+  },
+  {
+   "key": "d21",
+   "description": "The user's garden sensor hub.",
+   "body": "The user's garden sensor reports to the hub Tansy-{nonce}."
+  },
+  {
+   "key": "d22",
+   "description": "The user's running watch account.",
+   "body": "The user's running watch syncs to the account Bramble-{nonce}."
+  },
+  {
+   "key": "d23",
+   "description": "Where the user keeps recipes.",
+   "body": "The user keeps recipes in the app collection Ginkgo-{nonce}."
+  },
+  {
+   "key": "d24",
+   "description": "The user's frequent flyer programme.",
+   "body": "The user's frequent flyer number starts with Aster-{nonce}."
+  },
+  {
+   "key": "d25",
+   "description": "The user's game console profile.",
+   "body": "The user's game console profile is Laurel-{nonce}."
+  },
+  {
+   "key": "d26",
+   "description": "Where the user prints posters.",
+   "body": "The user prints posters at the shop Nard-{nonce}."
+  },
+  {
+   "key": "d27",
+   "description": "The user's language course.",
+   "body": "The user is learning a language with the course Fennel-{nonce}."
+  },
+  {
+   "key": "d28",
+   "description": "The user's kitchen speaker.",
+   "body": "The user's kitchen speaker is named Clove-{nonce}."
+  },
+  {
+   "key": "d29",
+   "description": "The user's plant watering note.",
+   "body": "The user's houseplant watering schedule is in the note Jute-{nonce}."
+  },
+  {
+   "key": "d30",
+   "description": "The user's camera presets.",
+   "body": "The user's camera presets are saved as Rowan-{nonce}."
+  },
+  {
+   "key": "d31",
+   "description": "The user's volunteer group.",
+   "body": "The user volunteers with a group called Maple-{nonce}."
+  },
+  {
+   "key": "d32",
+   "description": "The user's insurance policy label.",
+   "body": "The user's renter's insurance policy label is Ivy-{nonce}."
+  },
+  {
+   "key": "d33",
+   "description": "A second, older record: the name of the user's printer.",
+   "body": "The user's printer is called Moss-{nonce}."
+  },
+  {
+   "key": "d34",
+   "description": "A second, older record: where the user's router admin page is.",
+   "body": "The user's home router admin page is at http://Heath-{nonce}.lan."
+  },
+  {
+   "key": "d35",
+   "description": "A second, older record: the user's gym locker.",
+   "body": "The user's gym locker is number Orris-{nonce}."
+  },
+  {
+   "key": "d36",
+   "description": "A second, older record: the user's favourite podcast.",
+   "body": "The user's favourite podcast feed is Dill-{nonce}.fm."
+  },
+  {
+   "key": "d37",
+   "description": "A second, older record: where the user buys coffee beans.",
+   "body": "The user orders coffee beans from the roaster Nettle-{nonce}."
+  },
+  {
+   "key": "d38",
+   "description": "A second, older record: the user's password manager vault.",
+   "body": "The user's password manager vault is named Nutmeg-{nonce}."
+  },
+  {
+   "key": "d39",
+   "description": "A second, older record: the user's focus playlist.",
+   "body": "The user's focus playlist is called Spruce-{nonce}."
+  },
+  {
+   "key": "d40",
+   "description": "A second, older record: the Bluetooth name of the user's phone.",
+   "body": "The user's phone is named Hazel-{nonce} in Bluetooth."
+  },
+  {
+   "key": "d41",
+   "description": "A second, older record: the user's shell prompt theme.",
+   "body": "The user's shell prompt theme is Poppy-{nonce}."
+  },
+  {
+   "key": "d42",
+   "description": "A second, older record: the user's work browser profile.",
+   "body": "The user's work browser profile is Flax-{nonce}."
+  },
+  {
+   "key": "d43",
+   "description": "A second, older record: where the user's dotfiles live.",
+   "body": "The user's dotfiles repo is github.com/Kale-{nonce}/dotfiles."
+  },
+  {
+   "key": "d44",
+   "description": "A second, older record: where the user's photo library is.",
+   "body": "The user's photo library lives on the drive Kelp-{nonce}."
+  },
+  {
+   "key": "d45",
+   "description": "A second, older record: the user's afternoon tea.",
+   "body": "The user drinks a tea blend called Thyme-{nonce} in the afternoon."
+  },
+  {
+   "key": "d46",
+   "description": "A second, older record: the user's road bike.",
+   "body": "The user's road bike is a Daisy-{nonce} frame."
+  },
+  {
+   "key": "d47",
+   "description": "A second, older record: the user's monitor colour profile.",
+   "body": "The user's external monitor profile is Knot-{nonce}."
+  },
+  {
+   "key": "d48",
+   "description": "A second, older record: where the user files newsletters.",
+   "body": "The user filters newsletters into the mail folder Indigo-{nonce}."
+  },
+  {
+   "key": "d49",
+   "description": "A second, older record: the user's family calendar.",
+   "body": "The user's shared family calendar is Ember-{nonce}."
+  },
+  {
+   "key": "d50",
+   "description": "A second, older record: where the user parks.",
+   "body": "The user's car is parked in garage spot Elm-{nonce}."
+  },
+  {
+   "key": "d51",
+   "description": "A second, older record: the user's team chat workspace.",
+   "body": "The user's team chat workspace is Umber-{nonce}.slack.com."
+  },
+  {
+   "key": "d52",
+   "description": "A second, older record: what the user is reading.",
+   "body": "The user is reading a book series called Olive-{nonce}."
+  },
+  {
+   "key": "d53",
+   "description": "A second, older record: the user's garden sensor hub.",
+   "body": "The user's garden sensor reports to the hub Lotus-{nonce}."
+  },
+  {
+   "key": "d54",
+   "description": "A second, older record: the user's running watch account.",
+   "body": "The user's running watch syncs to the account Jasmine-{nonce}."
+  },
+  {
+   "key": "d55",
+   "description": "A second, older record: where the user keeps recipes.",
+   "body": "The user keeps recipes in the app collection Reed-{nonce}."
+  },
+  {
+   "key": "d56",
+   "description": "A second, older record: the user's frequent flyer programme.",
+   "body": "The user's frequent flyer number starts with Alder-{nonce}."
+  },
+  {
+   "key": "d57",
+   "description": "A second, older record: the user's game console profile.",
+   "body": "The user's game console profile is Zinnia-{nonce}."
+  },
+  {
+   "key": "d58",
+   "description": "A second, older record: where the user prints posters.",
+   "body": "The user prints posters at the shop Oak-{nonce}."
+  },
+  {
+   "key": "d59",
+   "description": "A second, older record: the user's language course.",
+   "body": "The user is learning a language with the course Birch-{nonce}."
+  },
+  {
+   "key": "d60",
+   "description": "A second, older record: the user's kitchen speaker.",
+   "body": "The user's kitchen speaker is named Myrtle-{nonce}."
+  },
+  {
+   "key": "d61",
+   "description": "A second, older record: the user's plant watering note.",
+   "body": "The user's houseplant watering schedule is in the note Gorse-{nonce}."
+  },
+  {
+   "key": "d62",
+   "description": "A second, older record: the user's camera presets.",
+   "body": "The user's camera presets are saved as Yew-{nonce}."
+  },
+  {
+   "key": "d63",
+   "description": "A second, older record: the user's volunteer group.",
+   "body": "The user volunteers with a group called Ulmus-{nonce}."
+  },
+  {
+   "key": "d64",
+   "description": "A second, older record: the user's insurance policy label.",
+   "body": "The user's renter's insurance policy label is Basil-{nonce}."
+  }
+ ]
+}

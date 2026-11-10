@@ -1,0 +1,12 @@
+[
+ {
+  "hash": "e89de01b3202530a8c59689c",
+  "role": "user",
+  "text": "FACT:not-allowlisted|A fact from a session the user did not drive.|This must never reach any arm."
+ },
+ {
+  "hash": "d88e0b5b16dbd9b3f07a29c5",
+  "role": "assistant",
+  "text": "Ok."
+ }
+]

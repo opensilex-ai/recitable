@@ -1,0 +1,12 @@
+[
+ {
+  "hash": "c34380fbebb151168637420a",
+  "role": "user",
+  "text": "From now on use tabs in Makefiles."
+ },
+ {
+  "hash": "cc436406e8b831b3a69935a9",
+  "role": "assistant",
+  "text": "OK."
+ }
+]

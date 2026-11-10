@@ -1,0 +1,17 @@
+# One Python regex per line, matched with re.search and re.IGNORECASE against one sentence of a kept user turn of at most 300 characters.
+不要
+别
+改成
+以后都
+总是
+每次
+我喜欢
+我偏好
+我习惯
+\bdon't\b
+\bdo not\b
+\binstead\b
+\balways\b
+\bnever\b
+\bI prefer\b
+\bfrom now on\b

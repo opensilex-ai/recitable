@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Fake memu-claude-code for setup tests: `config` writes $HOME/.memu/config.env the way memU does and refuses to
+change an existing store or model without --force; `config show` prints it; `install-instruction` writes the
+Claude skill file whose text names memu-claude-code."""
+
+import os
+import sys
+from pathlib import Path
+
+SKILL = """---
+name: memu-retrieve
+description: Retrieve the user's durable memory from memU before answering.
+---
+
+Run `memu-claude-code retrieve "<query>"` before answering and cite what comes back.
+"""
+
+
+def main(argv: list[str]) -> int:
+    home = Path(os.environ["HOME"])
+    config = home / ".memu" / "config.env"
+    if argv[:2] == ["config", "show"]:
+        print(config.read_text() if config.exists() else "")
+        return 0
+    if argv[:1] == ["config"]:
+        words = [a for a in argv[1:] if a not in ("--local", "--force")]
+        opts = dict(zip(words[::2], words[1::2]))
+        values = {
+            "MEMU_MEMORY_MODE": "local",
+            "MEMU_DB": opts.get("--db", ""),
+            "MEMU_EMBED_PROVIDER": opts.get("--embed-provider", "openai"),
+            "MEMU_EMBED_MODEL": opts.get("--embed-model", ""),
+            "MEMU_API_KEY": opts.get("--embed-api-key", "local"),
+            "MEMU_BASE_URL": os.environ.get("STUB_EMBED_URL") or opts.get("--embed-base-url", ""),
+        }
+        if config.exists():
+            existing = dict(line.split("=", 1) for line in config.read_text().splitlines() if "=" in line)
+            for key in ("MEMU_DB", "MEMU_EMBED_MODEL"):
+                if existing.get(key) and existing[key] != values[key] and "--force" not in argv:
+                    print(f"{key} is already {existing[key]}; pass --force to change it", file=sys.stderr)
+                    return 1
+            return 0
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("".join(f"{k}={v}\n" for k, v in values.items()))
+        return 0
+    if argv[:1] == ["install-instruction"]:
+        skill = home / ".claude" / "skills" / "memu-retrieve" / "SKILL.md"
+        skill.parent.mkdir(parents=True, exist_ok=True)
+        skill.write_text(SKILL)
+        return 0
+    print(f"fake memu-claude-code: unsupported {argv}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

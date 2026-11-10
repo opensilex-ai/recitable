@@ -1,0 +1,12 @@
+[
+ {
+  "hash": "6f396d7fc0b4d63cd39b5f8e",
+  "role": "user",
+  "text": "Don't run the full suite on every save."
+ },
+ {
+  "hash": "e7d3e4bbfac5c30fea6b3b69",
+  "role": "assistant",
+  "text": "Fine."
+ }
+]

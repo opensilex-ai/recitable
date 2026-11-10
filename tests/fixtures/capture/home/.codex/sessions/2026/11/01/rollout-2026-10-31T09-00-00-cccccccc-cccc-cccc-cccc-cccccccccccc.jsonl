@@ -1,0 +1,2 @@
+{"timestamp": "2026-10-31T09:00:00.000Z", "type": "session_meta", "payload": {"id": "cccccccc-cccc-cccc-cccc-cccccccccccc", "source": "exec", "originator": "codex-tui", "cwd": "/tmp/x"}}
+{"timestamp": "2026-10-31T09:00:01.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Scripted run."}]}}

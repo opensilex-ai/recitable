@@ -1,0 +1,29 @@
+{
+ "chunks": [
+  {
+   "chars": 100,
+   "index": 0,
+   "sha256": "85ca5aa25cbf52b983b52e1691748d291c45366f41a71935f1940daedaa14dc2",
+   "turns": 2
+  },
+  {
+   "chars": 28,
+   "index": 1,
+   "sha256": "27912a9c8f6e61b4e9642a1141ba2aaa98770220429649809d33da751406d8d1",
+   "turns": 2
+  }
+ ],
+ "counts": {},
+ "created": 1793700001.0,
+ "end": 128,
+ "host": "claude",
+ "last_date": "2026-11-02",
+ "path": "/fixture/tC.jsonl",
+ "prefix_sha256": "2654a8c73c22eba8414d4628c0817495867335e61b5be34c5e6dab3d615d69a4",
+ "rewritten": false,
+ "session": "sess-c-0003",
+ "size": 128,
+ "start": 0,
+ "tkey": "c5e0bcf36e1ea2b0f60473aa",
+ "unreadable": []
+}

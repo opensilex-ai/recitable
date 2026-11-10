@@ -1,0 +1,12 @@
+[
+ {
+  "hash": "451af8fd1f5f87111e8606d6",
+  "role": "user",
+  "text": "Always answer in English."
+ },
+ {
+  "hash": "d88e0b5b16dbd9b3f07a29c5",
+  "role": "assistant",
+  "text": "Ok."
+ }
+]

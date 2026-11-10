@@ -1,0 +1,27 @@
+[
+ {
+  "hash": "9cd53c574865431a604557ea",
+  "role": "user",
+  "text": "DISPATCH deepseek-plan-r1\nReview the plan before any code is written."
+ },
+ {
+  "hash": "545ddfa81818514a8c497da9",
+  "role": "assistant",
+  "text": "Reviewed."
+ },
+ {
+  "hash": "e5371ede76b6d74079072f02",
+  "role": "user",
+  "text": "I prefer short commit messages. FACT:prefers-short-commits|User wants short commit messages.|The user wants short commit messages."
+ },
+ {
+  "hash": "1b632333d0dc656a12dc141d",
+  "role": "assistant",
+  "text": "Noted."
+ },
+ {
+  "hash": "c5168ec0443617c150b71345",
+  "role": "user",
+  "text": "Here is a log line with SENTINEL-c2-7f3a9e in it, please read it."
+ }
+]

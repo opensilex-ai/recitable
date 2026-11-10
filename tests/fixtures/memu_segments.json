@@ -1,0 +1,60 @@
+[
+  {
+    "track": "memory",
+    "name": "fruit",
+    "description": "Favourite fruit",
+    "content": "Persimmon.",
+    "segments": [
+      "Persimmon."
+    ]
+  },
+  {
+    "track": "memory",
+    "name": "multi",
+    "description": "Several lines",
+    "content": "# Heading\n\nLine one.\n  Line two.  \n#tag line\nLine one.\n\n## Sub\nLast",
+    "segments": [
+      "Line one.",
+      "Line two.",
+      "Last"
+    ]
+  },
+  {
+    "track": "memory",
+    "name": "setext",
+    "description": "Setext heading",
+    "content": "Title\n=======\nBody text",
+    "segments": [
+      "Title",
+      "=======",
+      "Body text"
+    ]
+  },
+  {
+    "track": "memory",
+    "name": "padded",
+    "description": "  padded description  ",
+    "content": "\n\n  only line  \n\n",
+    "segments": [
+      "only line"
+    ]
+  },
+  {
+    "track": "skill",
+    "name": "orca-fleet",
+    "description": "How to run the Orca fleet",
+    "content": "# Steps\n1. Plan\n2. Review",
+    "segments": [
+      "name: orca-fleet\ndescription: How to run the Orca fleet"
+    ]
+  },
+  {
+    "track": "skill",
+    "name": "padded-skill",
+    "description": "  spaced  ",
+    "content": "body",
+    "segments": [
+      "name: padded-skill\ndescription: spaced"
+    ]
+  }
+]

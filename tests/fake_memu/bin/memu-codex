@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Fake memu-codex: `retrieve --query-stdin` embeds the query through MEMU_BASE_URL (exit 1 when that fails, as
+memU does), ranks every segment of MEMU_DB by cosine, writes each hit's mirror file under $HOME/.memu like memU,
+and prints memU's result shape."""
+
+import json
+import math
+import os
+import sqlite3
+import sys
+import urllib.request
+from pathlib import Path
+
+TRACK_DIRS = {"memory": "memory", "skill": "skill"}
+
+
+def setting(name: str) -> str:
+    value = os.environ.get(name)
+    if value:
+        return value
+    config = Path(os.path.expanduser(os.environ.get("MEMU_CONFIG_ENV", "~/.memu/config.env")))
+    if config.is_file():
+        for line in config.read_text().splitlines():
+            key, sep, val = line.partition("=")
+            if sep and key.strip() == name:
+                return val.strip()
+    return ""
+
+
+def embed(text: str) -> list[float]:
+    base, model = setting("MEMU_BASE_URL"), setting("MEMU_EMBED_MODEL")
+    request = urllib.request.Request(base.rstrip("/") + "/embeddings", data=json.dumps({"model": model, "input": text}).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    handlers = [urllib.request.ProxyHandler({"http": p, "https": p})] if (p := setting("MEMU_HTTP_PROXY")) else [urllib.request.ProxyHandler({})]
+    try:
+        with urllib.request.build_opener(*handlers).open(request, timeout=30) as response:
+            return json.loads(response.read())["data"][0]["embedding"]
+    except (OSError, ValueError, KeyError) as error:
+        print(f"error: Connection error ({error})", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def cosine(a: list[float], b: list[float]) -> float:
+    if len(a) != len(b):
+        return -1.0
+    dot = sum(x * y for x, y in zip(a, b))
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
+    return dot / norm if norm else 0.0
+
+
+def main() -> int:
+    if sys.argv[1:] != ["retrieve", "--query-stdin"]:
+        print("fake memu-codex: unsupported", file=sys.stderr)
+        return 2
+    sys.stdin.reconfigure(encoding="utf-8")
+    query = sys.stdin.read()
+    qvec = embed(query)
+    conn = sqlite3.connect(f"file:{setting('MEMU_DB')}?mode=ro", uri=True)
+    rows = conn.execute(
+        "SELECT s.text, s.embedding, f.track, f.name, f.description, f.content, f.created_at, f.updated_at "
+        "FROM memu_recall_file_segments s JOIN memu_recall_files f ON f.id = s.recall_file_id"
+    ).fetchall()
+    base = Path(os.path.expanduser("~/.memu"))
+    hits = []
+    for text, embedding, track, name, description, content, created, updated in rows:
+        score = cosine(qvec, json.loads(embedding)) if embedding else 0.0
+        if score < 0:
+            continue
+        mirror = base / TRACK_DIRS.get(track, "memory") / f"{name}.md"
+        mirror.parent.mkdir(parents=True, exist_ok=True)
+        mirror.write_text(f"---\nname: {name}\ndescription: {description}\n---\n{content}\n", encoding="utf-8")
+        hits.append({"text": text, "track": track, "score": score, "description": description, "created_at": created, "updated_at": updated, "path": str(mirror)})
+    hits.sort(key=lambda h: -h["score"])
+    print(json.dumps({"hits": hits, "resources": []}, separators=(",", ":"), ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

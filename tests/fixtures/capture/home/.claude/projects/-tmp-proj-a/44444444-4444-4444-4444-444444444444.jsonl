@@ -1,0 +1,1 @@
+{"type": "user", "isMeta": false, "isSidechain": false, "entrypoint": "sdk-cli", "sessionId": "44444444-4444-4444-4444-444444444444", "timestamp": "2026-11-01T13:00:00.000Z", "uuid": "s1", "cwd": "/tmp/x", "message": {"role": "user", "content": "Via the SDK."}}

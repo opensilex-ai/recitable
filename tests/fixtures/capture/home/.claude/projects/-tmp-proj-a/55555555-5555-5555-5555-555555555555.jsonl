@@ -1,0 +1,1 @@
+{"type": "user", "isMeta": false, "isSidechain": true, "entrypoint": "cli", "sessionId": "55555555-5555-5555-5555-555555555555", "timestamp": "2026-11-01T14:00:00.000Z", "uuid": "s2", "cwd": "/tmp/x", "message": {"role": "user", "content": "Sidechain first."}}

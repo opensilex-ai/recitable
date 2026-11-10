@@ -1,0 +1,2 @@
+{"timestamp": "2026-11-01T10:30:00.000Z", "type": "session_meta", "payload": {"source": "vscode", "originator": "codex-vscode", "cwd": "/tmp/x"}}
+{"timestamp": "2026-11-01T10:30:01.000Z", "type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Use vscode."}]}}

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Fake memU for memsync's index tests: `commit <payload>` and `list-files --json` over a memU-shaped SQLite DB.
+
+Reads MEMU_DB, MEMU_BASE_URL and MEMU_EMBED_MODEL like memU does (environment first, then the file named by
+MEMU_CONFIG_ENV) and embeds every description and segment through that endpoint, so the stored vectors have
+the endpoint's length. FAKE_MEMU_FAIL=commit|list-files makes that command exit 1.
+FAKE_MEMU_CORRUPT=missing-record|description|drop-segment|extra-segment corrupts the first (or last) record.
+"""
+
+import json
+import os
+import sqlite3
+import sys
+import urllib.request
+import uuid
+from pathlib import Path
+
+DDL = """
+CREATE TABLE IF NOT EXISTS memu_resources (id VARCHAR NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  updated_at DATETIME NOT NULL, url VARCHAR NOT NULL, local_path VARCHAR NOT NULL, caption TEXT, embedding JSON,
+  track VARCHAR, user_id VARCHAR, agent_id VARCHAR, PRIMARY KEY (id));
+CREATE TABLE IF NOT EXISTS memu_recall_files (id VARCHAR NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  updated_at DATETIME NOT NULL, name VARCHAR NOT NULL, track VARCHAR DEFAULT 'memory' NOT NULL,
+  description TEXT NOT NULL, embedding JSON, content TEXT, user_id VARCHAR, agent_id VARCHAR, PRIMARY KEY (id));
+CREATE TABLE IF NOT EXISTS memu_recall_file_segments (id VARCHAR NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  updated_at DATETIME NOT NULL, recall_file_id VARCHAR NOT NULL, track VARCHAR DEFAULT 'memory' NOT NULL,
+  text TEXT NOT NULL, embedding JSON, user_id VARCHAR, agent_id VARCHAR, PRIMARY KEY (id));
+"""
+STAMP = "2026-11-01 00:00:00"
+
+
+def segment_texts(track: str, name: str, description: str, body: str) -> list:
+    """memU's segmentation (app/agentic.py _commit_segment_texts_for_file), which memsync/records.py mirrors."""
+    if track == "skill":
+        return [f"name: {name}\ndescription: {description.strip()}"]
+    texts = []
+    for line in body.strip().split("\n"):
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            texts.append(stripped)
+    return list(dict.fromkeys(texts))
+
+
+def setting(name: str) -> str:
+    value = os.environ.get(name)
+    if value:
+        return value
+    config = Path(os.path.expanduser(os.environ.get("MEMU_CONFIG_ENV", "~/.memu/config.env")))
+    if config.is_file():
+        for line in config.read_text().splitlines():
+            key, sep, val = line.partition("=")
+            if sep and key.strip() == name:
+                return val.strip()
+    return ""
+
+
+def embed(text: str) -> str:
+    base, model = setting("MEMU_BASE_URL"), setting("MEMU_EMBED_MODEL")
+    request = urllib.request.Request(base.rstrip("/") + "/embeddings", data=json.dumps({"model": model, "input": text}).encode(), headers={"Content-Type": "application/json"}, method="POST")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=30) as response:
+            return json.dumps(json.loads(response.read())["data"][0]["embedding"])
+    except (OSError, ValueError, KeyError) as error:
+        print(f"fake memu: error: Connection error ({error})", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def db_path() -> Path:
+    value = os.environ.get("MEMU_DB")
+    if not value:
+        print("fake memu: MEMU_DB is not set", file=sys.stderr)
+        raise SystemExit(2)
+    return Path(value)
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.executescript(DDL)
+    return conn
+
+
+def fail(stage: str) -> None:
+    if os.environ.get("FAKE_MEMU_FAIL") == stage:
+        print(f"fake memu: {stage} failed on purpose", file=sys.stderr)
+        raise SystemExit(1)
+
+
+def commit(path: Path, payload_path: str) -> None:
+    fail("commit")
+    payload = json.loads(Path(payload_path).read_text(encoding="utf-8"))
+    files = payload.get("recall_files") or []
+    corrupt = os.environ.get("FAKE_MEMU_CORRUPT", "")
+    conn = connect(path)
+    with conn:
+        for index, item in enumerate(files):
+            if corrupt == "missing-record" and index == len(files) - 1:
+                continue
+            track, name = item["track"], item["name"]
+            description = item["description"]
+            content = item["content"]
+            if corrupt == "description" and index == 0:
+                description += " CORRUPTED"
+            row = conn.execute("SELECT id FROM memu_recall_files WHERE track = ? AND name = ?", (track, name)).fetchone()
+            if row is None:
+                file_id = uuid.uuid4().hex
+                conn.execute(
+                    "INSERT INTO memu_recall_files (id, created_at, updated_at, name, track, description, embedding, content) VALUES (?,?,?,?,?,?,?,?)",
+                    (file_id, STAMP, STAMP, name, track, description, embed(description), content),
+                )
+            else:
+                file_id = row[0]
+                conn.execute(
+                    "UPDATE memu_recall_files SET description = ?, content = ?, embedding = ? WHERE id = ?",
+                    (description, content, embed(description), file_id),
+                )
+                conn.execute("DELETE FROM memu_recall_file_segments WHERE recall_file_id = ?", (file_id,))
+            texts = segment_texts(track, name, description, content)
+            if corrupt == "drop-segment" and index == 0:
+                texts = texts[:-1]
+            if corrupt == "extra-segment" and index == 0:
+                texts = texts + ["an extra segment"]
+            for text in texts:
+                conn.execute(
+                    "INSERT INTO memu_recall_file_segments (id, created_at, updated_at, recall_file_id, track, text, embedding) VALUES (?,?,?,?,?,?,?)",
+                    (uuid.uuid4().hex, STAMP, STAMP, file_id, track, text, embed(text)),
+                )
+    print(json.dumps({"recall_files": files}))
+
+
+def list_files(path: Path) -> None:
+    fail("list-files")
+    conn = connect(path) if not path.exists() else sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    rows = conn.execute(
+        "SELECT id, track, name, description, content FROM memu_recall_files ORDER BY track, name"
+    ).fetchall()
+    print(
+        json.dumps(
+            {
+                "recall_files": [
+                    {"id": row[0], "track": row[1], "name": row[2], "description": row[3], "content": row[4]}
+                    for row in rows
+                ]
+            }
+        )
+    )
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print("fake memu: no command", file=sys.stderr)
+        return 2
+    path = db_path()
+    if argv[0] == "commit" and len(argv) == 2:
+        commit(path, argv[1])
+    elif argv[0] == "list-files" and argv[1:] == ["--json"]:
+        list_files(path)
+    else:
+        print(f"fake memu: unsupported {' '.join(argv)}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

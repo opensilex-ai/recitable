@@ -1,0 +1,8 @@
+{"type": "summary", "summary": "Earlier summary.", "leafUuid": "leaf-1"}
+{"type": "system", "subtype": "x", "sessionId": "11111111-1111-1111-1111-111111111111"}
+{"type": "user", "isMeta": false, "isSidechain": false, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:00.000Z", "uuid": "u1", "cwd": "/tmp/x", "message": {"role": "user", "content": "I prefer small commits."}}
+{"type": "assistant", "isMeta": false, "isSidechain": false, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:05.000Z", "uuid": "a1", "cwd": "/tmp/x", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "internal"}, {"type": "text", "text": "Done."}, {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}}
+{"type": "user", "isMeta": false, "isSidechain": false, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:06.000Z", "uuid": "u2", "cwd": "/tmp/x", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "output"}]}}
+{"type": "user", "isMeta": true, "isSidechain": false, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:07.000Z", "uuid": "u3", "cwd": "/tmp/x", "message": {"role": "user", "content": "Meta note."}}
+{"type": "user", "isMeta": false, "isSidechain": true, "entrypoint": "cli", "sessionId": "11111111-1111-1111-1111-111111111111", "timestamp": "2026-11-01T10:00:08.000Z", "uuid": "u4", "cwd": "/tmp/x", "message": {"role": "user", "content": "Sidechain note."}}
+{"type": "attachment", "uuid": "x1", "attachment": {"type": "file"}}

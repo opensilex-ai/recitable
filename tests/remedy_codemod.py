@@ -1,4 +1,4 @@
-"""A3 code gate round 1: render every runtime remedy's `memsync <subcommand>` through `command()`.
+"""Render every runtime remedy's `memsync <subcommand>` through `command()`.
 
 Usage: python3 -I tests/remedy_codemod.py <file>...   (tests/test_package_layout.py uses `rewrite` as a lint)
 

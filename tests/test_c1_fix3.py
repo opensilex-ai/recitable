@@ -1,4 +1,4 @@
-"""Round-3 C1 fixes: success status, piloted T0, denied vs failed calls."""
+"""C1 regressions: success status, piloted T0, denied vs failed calls."""
 
 from __future__ import annotations
 

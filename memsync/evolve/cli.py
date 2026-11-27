@@ -580,7 +580,7 @@ def status_lines(repo: Path, state: Path, home: Path | None = None) -> list[str]
         lines.append(f"evolve card: {'sent' if card['ok'] else 'WARN not sent'} for {card['week']}: {card['detail']}")
     pending = len(view.pending)
     if pending:
-        lines.append(f"pending:     {pending} lesson(s), not active (U3)")
+        lines.append(f"pending:     {pending} lesson(s), not active")
     return lines + buttons.status_lines(state, Path.home() if home is None else home)
 
 

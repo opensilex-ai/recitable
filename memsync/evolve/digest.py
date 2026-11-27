@@ -253,7 +253,7 @@ def _local(d: Digest, markup: bool) -> str:
     pending_lines = _local_items(pending, markup, d.command)
     if pending:
         pending_lines = [
-            "Activation needs your permission (U3); until then they stay pending.",
+            "Activation needs your permission; until then they stay pending.",
             "",
             *pending_lines,
         ]

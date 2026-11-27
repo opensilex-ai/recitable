@@ -1,6 +1,7 @@
 """C2's Bedrock process boundary; no SDK or credentials are loaded here.
 
-The SDK is installed only in bedrock-tools' interpreter. Tests inject both that
+The SDK is installed only in bedrock-tools' interpreter, a local install that
+bedrock_call.py describes. Tests inject both that
 interpreter path and the subprocess runner. Codex schemas remain untouched.
 """
 

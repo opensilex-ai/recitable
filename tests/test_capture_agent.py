@@ -397,7 +397,7 @@ class BundleTest(Base):
 
     def test_a_changed_settings_field_is_refused(self):
         # settings.json names the code and binaries a run starts; each field but root is in the digest, and root is
-        # bound to the bundle itself (Codex impl r1 item 2).
+        # bound to the bundle itself.
         for key, value in (("root", str(ROOT)), ("interpreter", "/bin/sh"), ("ollama", "/bin/sh"), ("models_dir", "/tmp")):
             with self.subTest(key=key):
                 self.run_install()

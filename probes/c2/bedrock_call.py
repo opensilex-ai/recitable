@@ -1,6 +1,11 @@
 """Isolated Responses child, runnable with bedrock-tools' python -I.
 
-SOL_SPEND_PATH and SOL_RESERVATIONS_PATH override the two accounting paths.
+bedrock-tools is not part of this repository. This probe expects it at
+`~/.local/share/bedrock-tools`: a virtualenv holding the OpenAI SDK, a `client_config.py` that exports
+`resolve_model`, and a `models.json` of Bedrock routes. Without it the probe cannot run.
+
+The two accounting files default to `~/.local/state/agent-fleet/`, a spend ledger the author shares between
+tools so that one cap covers them all. SOL_SPEND_PATH and SOL_RESERVATIONS_PATH override the two paths.
 Admission and settlement share an advisory lock beside the spend file. Unknown
 usage, process death, or API failure leaves the reservation open, fail-closed.
 

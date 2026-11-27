@@ -126,8 +126,8 @@ class Collect(unittest.TestCase):
         self.assertEqual(out.counts["budget_stopped_chunks"], 1)
 
 
-class ReviewWave2(Collect):
-    """Defects the wave-2 code review found."""
+class Regressions(Collect):
+    """Regressions for defects found after the first implementation."""
 
     T1 = "Never push to main without asking me first."
     T2 = "Again: never push to main without asking me first, please."

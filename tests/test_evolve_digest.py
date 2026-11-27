@@ -365,8 +365,8 @@ class DigestTests(unittest.TestCase):
             self.assertIn("a file.py", render(source))
 
 
-class ReviewRound1(unittest.TestCase):
-    """Defects the wave-1 code review found."""
+class Regressions(unittest.TestCase):
+    """Regressions for defects found after the first implementation."""
 
     def item(self, key, action, **kw):
         return digest.Item(key, action, "user-retract", "LOCAL_DESCRIPTION " + key, "LOCAL_BODY " + key, "lesson",

@@ -1,4 +1,4 @@
-"""T8: the measurement table in the capture plan holds counts only (plan: T8; carried requirement DeepSeek 15)."""
+"""T8: the measurement table in the capture plan holds counts only (plan: T8)."""
 
 import re
 import unittest

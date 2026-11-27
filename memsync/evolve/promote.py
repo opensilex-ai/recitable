@@ -366,7 +366,7 @@ def mark_shown(store: ontology.Store, reindex: Callable[[], None]) -> list[str]:
 
 
 def activate_due(store: ontology.Store, reindex: Callable[[], None]) -> tuple[list[str], list[str]]:
-    """Pending lessons whose window passed become active, only when the user allowed it (policy.LESSONS_ACTIVATE, U3).
+    """Pending lessons whose window passed become active, only when the user allowed it (policy.LESSONS_ACTIVATE).
 
     A lesson keeps the name the digest printed; if a record took that name meanwhile, activation is refused and
     reported, never renamed."""

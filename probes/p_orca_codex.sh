@@ -202,7 +202,7 @@ except (OSError, ValueError, KeyError, TypeError):
     pass' "$OUT/launch.json")"
 }
 launch --surface terminal
-# Older Orca builds (the Mac mini's) have no --surface and only ever open a terminal.
+# Older Orca builds have no --surface and only ever open a terminal.
 if [ -z "$HANDLE" ] && grep -qi -- surface "$OUT/launch.json" "$OUT/launch.stderr"; then
   mv "$OUT/launch.json" "$OUT/launch-first.json"
   mv "$OUT/launch.stderr" "$OUT/launch-first.stderr"

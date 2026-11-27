@@ -1,4 +1,4 @@
-"""Round-4 C1 fixes: the plan's T0 checks and the versioned Claude binary."""
+"""C1 regressions: the plan's T0 checks and the versioned Claude binary."""
 
 from __future__ import annotations
 

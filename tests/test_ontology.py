@@ -375,8 +375,8 @@ class OlderInstall(unittest.TestCase):
         self.assertEqual(sorted(manifest["records"]), [["memory", "fig"], ["memory", "fruit"]])
 
 
-class ReviewRound1(unittest.TestCase):
-    """Defects the wave-1 code review found (Fable and Gemini, round 1)."""
+class Regressions(unittest.TestCase):
+    """Regressions for defects found after the first implementation."""
 
     def setUp(self):
         self.f = Fixture()

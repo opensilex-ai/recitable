@@ -677,7 +677,7 @@ class LookupClassificationTest(unittest.TestCase):
 
 
 class InspectionFailureTest(Base):
-    """A failed lsof or ps is not proof of absence: the ownership record stays (Codex impl r1 item 1)."""
+    """A failed lsof or ps is not proof of absence: the ownership record stays."""
 
     def test_recovery_keeps_daemon_json_when_lsof_fails(self):
         settings = self.settings()

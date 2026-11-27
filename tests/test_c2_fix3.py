@@ -1,4 +1,4 @@
-"""Round-3 C2 fixes: fail-closed pilots, binding, zero candidates, guard identity."""
+"""C2 regressions: fail-closed pilots, binding, zero candidates, guard identity."""
 
 from __future__ import annotations
 

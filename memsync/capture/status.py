@@ -246,7 +246,7 @@ def last_run_line(report: Report, lay: state.Layout, installed: bool) -> None:
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     new, turns = counts.get("new_snapshots", 0), counts.get("projected_turns", 0)
     if isinstance(new, int) and isinstance(turns, int) and new >= FORMAT_BREAK_SNAPSHOTS and turns == 0:
-        # Plan R5: one empty snapshot can be a metadata-only append; several with no turn at all is the signature of a
+        # One empty snapshot can be a metadata-only append; several with no turn at all is the signature of a
         # transcript format the projection no longer understands.
         report.fail("projection", f"the last run read {new} new snapshots and projected no turn from any of them; Claude Code "
                                   f"or Codex may have changed their transcript format, so capture is reading nothing")

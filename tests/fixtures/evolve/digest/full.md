@@ -49,7 +49,7 @@ Note: not retrieved for 60 days
 `memsync restore manual/old-note`
 
 ## Pending lessons (not active)
-Activation needs your permission (U3); until then they stay pending.
+Activation needs your permission; until then they stay pending.
 
 ### lesson
 #### alpha

@@ -212,7 +212,7 @@ class ListenAndButtonStatus(unittest.TestCase):
         self.assertIn("cannot access /store/evolve/abcd (Permission denied)", str(caught.exception))
 
 
-class ReviewRound1(unittest.TestCase):
+class Regressions(unittest.TestCase):
     def setUp(self):
         self.r = CliRepo(records={"fruit": doc(), "tea": doc("Tea", body="Oolong.")})
         self.addCleanup(self.r.close)

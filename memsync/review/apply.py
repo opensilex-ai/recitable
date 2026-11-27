@@ -165,7 +165,7 @@ def apply(lay: Layout, press: state.Press, *, repo: capture_cli.Repo, channel: C
                             item["detail"]) for item in items}
     # card.lock serialises this update with the daily merged patch, so neither can overwrite the other.
     with state.card_locked(lay):
-        # Binding note 1: re-read the owner index, so a late update cannot overwrite a retired card's "已合并".
+        # Re-read the owner index, so a late update cannot overwrite a retired card's "已合并".
         if state.open_cids(lay, digest):
             try:
                 channel.update(digest.ref, daily.post_press_view(lay, digest, states, host=host))

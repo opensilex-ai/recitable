@@ -7,5 +7,5 @@ STALE_DAYS = 14  # Guess: two weeks allows occasional offline hosts without hidi
 NEVER_CITED_MIN = 5  # Guess: five retrievals provide a useful signal of unused context.
 SIMILARITY = 0.80  # Guess: a conservative embedding prefilter limits unrelated matches.
 CANDIDATE_EXPIRY_DAYS = 90  # Guess: three months bounds accumulation of weak candidates.
-LESSONS_ACTIVATE = False  # User decision: activation has not been authorized (U3).
+LESSONS_ACTIVATE = False  # User decision: activation has not been authorized.
 LESSON_WINDOW_DAYS = ontology.LESSON_WINDOW_DAYS

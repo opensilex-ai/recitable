@@ -99,7 +99,7 @@ if __name__ == "__main__":
 
 
 class RemedyTest(unittest.TestCase):
-    """Every runtime remedy names this install's command, so it works from any directory (code gate round 1)."""
+    """Every runtime remedy names this install's command, so it works from any directory."""
 
     # The `other` refusal names the command uv tool install will put on PATH. Lark card text is read on a phone,
     # where no install-specific command can run.

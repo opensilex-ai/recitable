@@ -26,6 +26,29 @@ class Screen(unittest.TestCase):
             self.assertIsNotNone(reason)
             self.assertEqual(kept, [])
 
+    def test_a_reviewer_prompt_drops_only_that_turn_typed_or_pasted_whole(self):
+        prompt = "Review the plan at /r/logs/PLAN.md (version 0.1, commit d456018) before any code is written. Read it."
+        for first in (prompt, f'<pasted_content id="1f53">\n{prompt}\n</pasted_content>',
+                      f'<pasted_content id="1f53">\n{prompt}\n</pasted_content id="1f53">'):
+            for turns in ([turn(first), turn(RULE)], [turn(RULE), turn(first)]):
+                reason, kept, dropped = signals.screen(turns)
+                self.assertIsNone(reason, first)
+                self.assertEqual([t.text for t in kept], [RULE])
+                self.assertEqual(dropped, {"review-prompt": 1})
+
+    def test_the_owner_talking_about_a_plan_review_keeps_the_turn(self):
+        pasted = '<pasted_content id="1">\nReview the plan at /r/PLAN.md (version 0.3) before any code is written.\n</pasted_content id="1">'
+        for text in ("Review the plan at /work/PLAN.md with me.",
+                     "Review the plan at /work/PLAN.md (version 2) and tell me what you think.",
+                     "My standing policy:\nHARD RULE: never push without asking.",
+                     "Pasted:\nReview the plan at /r/PLAN.md (version 0.1) before any code is written.",
+                     f"What do you make of this?\n{pasted}",
+                     f"{pasted}\n\nThis is the prompt I sent. From now on always put the threat model in every reviewer prompt."):
+            reason, kept, dropped = signals.screen([turn(text), turn(RULE)])
+            self.assertIsNone(reason, text)
+            self.assertEqual(len(kept), 2, text)
+            self.assertEqual(dropped, {})
+
     def test_a_skill_body_or_long_turn_drops_only_that_turn(self):
         reason, kept, dropped = signals.screen([turn(SKILL), turn("x" * 2001), turn(RULE), turn("ok", "assistant")])
         self.assertIsNone(reason)

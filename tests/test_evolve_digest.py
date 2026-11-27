@@ -248,7 +248,8 @@ class DigestTests(unittest.TestCase):
                 line for section in payload["sections"]
                 for line in section["lines"]
             ))
-        self.assertNotIn("Pending lessons", remote)
+        self.assertNotIn("Pending lessons (not active)", remote)
+        self.assertIn("1 lesson(s) wait for your review, as of this digest", remote)
         self.assertNotIn("button", remote.lower())
 
     def test_card_does_not_read_private_fields(self) -> None:

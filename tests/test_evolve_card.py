@@ -25,13 +25,17 @@ def tags(node):
 
 class Card(unittest.TestCase):
     def test_the_card_is_plain_text_read_only_and_leaks_no_local_words(self):
-        d = full_digest()
+        from test_evolve_accept import rule
+        stated = rule(1, "A rule stated once", body="Stated body.", quote="the owner's own words")
+        d = dataclasses.replace(full_digest(), stated=(stated,), stated_more=4)
         built = card.card(digest.card_payload(d))
         self.assertEqual(set(tags(built)) - {"hr", "div", "note"}, {"plain_text"})
         text = card.card_json(digest.card_payload(d))
         for item in d.items:
             for secret in (*item.quotes, *(item.paths), *( [item.command] if item.command else [])):
                 self.assertNotIn(secret, text)
+        for local in (stated.id, stated.description, stated.body, stated.quote, "evolve candidates"):
+            self.assertNotIn(local, text)
 
     def test_fit_drops_whole_items_and_says_so(self):
         payload = {"title": "t", "sections": [{"heading": "Counts", "lines": ["Sessions scanned: 1"]}],

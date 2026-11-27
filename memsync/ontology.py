@@ -668,6 +668,7 @@ class Store:
         self._commit(list(writes), rule, published_keys)
         _crash("evolve-after-commit")
         self.local.journal.unlink(missing_ok=True)
+        _crash("evolve-before-reindex")
         reindex()
         return Outcome(True, tuple(actions))
 

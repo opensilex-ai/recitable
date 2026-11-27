@@ -8,7 +8,7 @@ What a user can do with silex-memory, and the journey that proves each feature. 
 | Codex prompt hook | [codex-prompt-hook.md](codex-prompt-hook.md) | `codex-hook` | hand-over with banner, once per session, other events silent, missing-index warning |
 | Share across machines | [share-across-machines.md](share-across-machines.md) | `sync` | init --remote, publish preview, publish --yes, clone, pull, conflict exit 3 |
 | Setup and health | [setup-and-health.md](setup-and-health.md) | none yet | |
-| Capture and auto-evolve | [capture-and-evolve.md](capture-and-evolve.md) | none yet | |
+| Capture and auto-evolve | [capture-and-evolve.md](capture-and-evolve.md) | `lesson-review` | lesson list, accept preview, accept --yes with real retrieval, already accepted, reject, restore to pending (pending files planted, so M2 detection is not covered) |
 
 `move-store`, the daily Lark review (`review`) and `validate` as its own command are not mapped yet.
 

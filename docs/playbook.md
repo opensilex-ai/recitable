@@ -130,6 +130,8 @@ The agent runs daily at 09:00, and on Mondays (or once the last digest is 7 days
 memsync digest                  # this week's changes, each with its rule, evidence and the words behind it
 memsync retract <key>           # undo anything wrong: the record becomes a restorable tombstone
 memsync restore <key>           # bring back an archived or retracted record
+memsync evolve candidates       # rules you stated once, not active yet; the digest lists up to 20 a week
+memsync evolve accept <id>      # full id: show the exact record it would become; add --yes to keep it
 memsync publish                 # review the week's commits
 memsync publish --yes           # share them
 ```

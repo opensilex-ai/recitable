@@ -49,7 +49,7 @@ memsync retract manual/old-note
 memsync restore manual/old-note
 
 Pending lessons (not active)
-Activation needs your permission; until then they stay pending.
+Each stays pending until you run memsync lesson accept <key> or memsync lesson reject <key>.
 
 Form: lesson
 Scope: alpha
@@ -67,7 +67,8 @@ Command: python -m unittest tests.test_import
 Edited paths:
   src/imports.py
   tests/test_import.py
-memsync retract lesson/fix-import
+memsync lesson accept lesson/fix-import
+memsync lesson reject lesson/fix-import
 
 Retirement
 1 archived; 11 records

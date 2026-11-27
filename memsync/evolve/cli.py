@@ -1,4 +1,6 @@
-"""The evolve commands: `evolve scan|retire|run|forget-host`, `digest`, `retract`, `restore`, and evolve status lines."""
+"""The evolve commands: `evolve scan|retire|run|candidates|accept|forget-host`, `digest`, `retract`, `restore`, and evolve status lines.
+
+`lesson list|accept|reject` (in `lesson.py`) reviews pending lessons one at a time and is dispatched from here."""
 
 from __future__ import annotations
 
@@ -6,6 +8,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import time
 from contextlib import AbstractContextManager
@@ -25,6 +28,7 @@ ACTION_LABELS = {
     ("retracted", "active"): "restored",
     ("retracted", "pending"): "restored",
 }
+OWNER_ACCEPT = "owner-accept"
 RULE_NOTES = {"unused-60d": f"not retrieved for {policy.UNUSED_DAYS} days"}
 
 
@@ -129,8 +133,8 @@ def _record_text(view: ontology.View, key: str, evidence: tuple[str, ...] = (), 
 
 def _item(view: ontology.View, key: str, action: str, rule: str, evidence: tuple[str, ...],
           local_only: bool = False, local_words: dict | None = None, repo: Path | None = None,
-          local: ontology.Local | None = None) -> digest.Item:
-    text = _record_text(view, key, evidence, repo, local)
+          local: ontology.Local | None = None, text: str | None = None) -> digest.Item:
+    text = text or _record_text(view, key, evidence, repo, local)
     description, body = "(record removed)", ""
     if text is not None:
         track, name = records.parse_key(key)
@@ -148,6 +152,14 @@ def _item(view: ontology.View, key: str, action: str, rule: str, evidence: tuple
                        note=RULE_NOTES.get(rule), local_only=local_only)
 
 
+def pending_item(view: ontology.View, key: str, words: dict, repo: Path, local: ontology.Local) -> digest.Item:
+    """A pending lesson as the local digest and `lesson list` show it: its own text, even if a record took its name."""
+    pending = view.pending[key]
+    refs = tuple(dict.fromkeys(e.ref for e in pending.unit.evidence if e.ref))
+    return _item(view, key, "pending", "m2-recurrence", refs, local_only=True, local_words=words, repo=repo, local=local,
+                 text=pending.record)
+
+
 def _label(action: dict) -> str:
     source, target, rule = action["from"], action["to"], action["rule"]
     if target == "retracted":
@@ -158,16 +170,44 @@ def _label(action: dict) -> str:
         return "forgotten"
     if rule.startswith("reconcile"):
         return "reconciled"
+    if rule == OWNER_ACCEPT:
+        return "accepted"
     return ACTION_LABELS.get((source, target), "reconciled")
 
 
+def _shown(state: Path) -> Path:
+    return ontology.local_for(state).root / "candidates-shown.json"
+
+
+def stated_batch(store: ontology.Store, week: str, record: bool) -> tuple[tuple[promote.Candidate, ...], int]:
+    """The week's rules stated once (m1), chosen once per week, and how many no week has listed yet.
+
+    A new week's choice (ids in no earlier batch, oldest first) is written only with `record`, before the digest files,
+    so a second digest that week, or one after a crash between the two writes, lists the same batch."""
+    shown = _read_json(_shown(store.state))
+    stated = {c.id: c for c in promote.load_candidates(store).values() if c.kind == "m1"}
+    if week not in shown:
+        listed = {cid for ids in shown.values() for cid in ids}
+        fresh = sorted((c for c in stated.values() if c.id not in listed), key=lambda c: (c.date, c.id))
+        shown[week] = [c.id for c in fresh[:policy.STATED_PER_WEEK]]
+        if record:
+            _write_private(_shown(store.state), json.dumps(shown, sort_keys=True) + "\n")
+    listed = {cid for ids in shown.values() for cid in ids}
+    return tuple(stated[cid] for cid in shown[week] if cid in stated), sum(1 for cid in stated if cid not in listed)
+
+
+def local_words(state: Path) -> dict[str, dict]:
+    """The words behind each evolve record (quotes, or command and paths), by key; they never leave this Mac."""
+    root = ontology.local_for(state).root / "evidence"
+    return {f"{p.parent.name}/{p.stem}": json.loads(p.read_text()) for p in root.glob("*/*.json")} if root.is_dir() else {}
+
+
 def build_digest(ctx: Context, store: ontology.Store, result: retire.RetireResult, previous: dict | None,
-                 problems: tuple[str, ...] = ()) -> digest.Digest:
+                 problems: tuple[str, ...] = (), record_stated: bool = False) -> digest.Digest:
     """`previous` is the last digest's record: when it was written and how much of each action log it covered."""
     view = store.view()
     problems = tuple(problems) + tuple(f"store check: {problem}" for problem in ontology.check(view))
-    words_root = ontology.local_for(ctx.state).root / "evidence"
-    words = {f"{p.parent.name}/{p.stem}": json.loads(p.read_text()) for p in words_root.glob("*/*.json")} if words_root.is_dir() else {}
+    words = local_words(ctx.state)
     since = previous["time"] if previous else None
     items: list[digest.Item] = []
     latest: dict[str, tuple[dict, bool]] = {}
@@ -180,8 +220,7 @@ def build_digest(ctx: Context, store: ontology.Store, result: retire.RetireResul
             continue
         items.append(_item(view, key, label, action["rule"], tuple(action.get("evidence", ())), local_only=local, local_words=words, repo=ctx.repo, local=store.local))
     for key in sorted(view.pending):
-        refs = tuple(e.ref for e in view.pending[key].unit.evidence if e.ref)
-        items.append(_item(view, key, "pending", "m2-recurrence", tuple(dict.fromkeys(refs)), local_only=True, local_words=words, repo=ctx.repo, local=store.local))
+        items.append(pending_item(view, key, words, ctx.repo, store.local))
     uses, coverage = usage.read_ledgers(ctx.repo)
     names = _host_name(ctx.repo)
     hosts = tuple((h, names.get(h, ""), c.scanned) for h, c in sorted(coverage.items()))
@@ -198,8 +237,9 @@ def build_digest(ctx: Context, store: ontology.Store, result: retire.RetireResul
     retirement = digest.Retirement(result.ran, len(result.archived), policy.UNUSED_DAYS, stale, result.all_retrieved)
     live = {key for key, where in view.locations.items() if where in (["memory"], ["skill"])}
     never = tuple((key, n) for key, n in retire.never_cited(uses, store.today) if key in live)
+    stated, more = stated_batch(store, _week(store.today), record_stated)
     return digest.Digest(_week(store.today), since, store.today, tuple(items), counts, retirement, hosts, never, command(),
-                         problems)
+                         problems, stated, more)
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -281,7 +321,7 @@ def send_card(ctx: Context, d: digest.Digest, buttons: bool | None = None) -> st
 
 
 def write_digest(ctx: Context, store: ontology.Store, result: retire.RetireResult, problems: tuple[str, ...] = ()) -> Path:
-    d = build_digest(ctx, store, result, _previous(ctx.state), problems)
+    d = build_digest(ctx, store, result, _previous(ctx.state), problems, record_stated=True)
     base = _digests(ctx.state)
     path = base / digest.file_name(d.week)
     _write_private(path, digest.markdown(d))
@@ -539,6 +579,99 @@ def cmd_restore(ctx: Context, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_candidates(ctx: Context, args: argparse.Namespace) -> int:
+    """Every rule stated once (m1), newest first, with its exact body and quote. Read only."""
+    found = sorted((c for c in promote.load_candidates(ctx.store(dry_run=True)).values() if c.kind == "m1"),
+                   key=lambda c: (c.date, c.id), reverse=True)
+    if not found:
+        print("no rules stated once")
+    for index, c in enumerate(found):
+        print(("\n" if index else "") + "\n".join(digest.stated_entry(c, False, command())))
+    return EXIT_OK
+
+
+def _resolve(store: ontology.Store, cid: str) -> tuple[Path, promote.Candidate] | None:
+    found = next(((path, c) for path, c in promote.load_candidates(store).items() if c.id == cid), None)
+    if found is not None and found[1].kind != "m1":
+        raise MemsyncError(EXIT_INVALID, f"candidate {cid} is a lesson ({found[1].kind}); only rules stated once (m1) can "
+                                         "be accepted")
+    return found
+
+
+def _accepted(ctx: Context, store: ontology.Store, cid: str) -> str | None:
+    """The key an earlier accept of this id wrote; its action carries the candidate id."""
+    for action, _ in _actions(ctx.repo, store.local):
+        if action.get("rule") == OWNER_ACCEPT and cid in action.get("evidence", ()):
+            return action.get("key")
+    return None
+
+
+def _repeats(quote: str, *texts: str) -> bool:
+    words = " ".join(quote.split())
+    return bool(words) and any(words in " ".join(text.split()) for text in texts)
+
+
+def cmd_accept(ctx: Context, args: argparse.Namespace) -> int:
+    """Turn one rule stated once into a manual record the owner has read. Without --yes it shows it and changes nothing.
+
+    The record write, the candidate's deletion and the action are one `Store.apply`. Recovery runs before the id is
+    looked up, and a rerun whose candidate is gone but whose action is logged repairs the index, so any crash converges.
+    A candidate whose content a record already holds is left alone and every run says so."""
+    from ..capture import state as capture_state
+
+    if not re.fullmatch(r"[0-9a-f]{16}", args.id):
+        raise MemsyncError(EXIT_INVALID, f"{args.id!r} is not a full candidate id; give all 16 characters as "
+                                         f"`{command()} evolve candidates` prints them")
+    with ctx.lock():
+        ontology.require_host(ctx.repo, ctx.state)
+        store = ctx.store()
+        done = store.recover()
+        if done:
+            print(f"recovered an interrupted transition: {done}")
+        found = _resolve(store, args.id)
+        if found is None:
+            key = _accepted(ctx, store, args.id)
+            if key is None:
+                raise MemsyncError(EXIT_INVALID, f"no candidate {args.id}; `{command()} evolve candidates` lists them")
+            ctx.reindex()
+            print(f"already accepted: {key}")
+            return EXIT_OK
+        path, cand = found
+        view = store.view()
+        name = args.name or promote.slug(cand.description, promote._taken(view))
+        record = records.validate_fields("memory", name, cand.description,
+                                         f"owner accepted an evolve candidate, {cand.date}, {cand.project}", cand.body,
+                                         f"memory/{name}")
+        # Scanned here, not through a helper that hides a failed scan: an unreadable record must stop the accept, or the
+        # duplicate check would pass and a second record with the same content would be written.
+        content = capture_state.content_key(record.description, record.body)
+        held = next((f"{e.record.track}/{e.record.name}" for e in records.scan(ctx.repo)
+                     if capture_state.content_key(e.record.description, e.record.body) == content), None)
+        if held:
+            print(f"{held} already holds this content; nothing to accept")
+            return EXIT_OK
+        if record.key in view.locations:
+            raise MemsyncError(EXIT_INVALID, f"{record.relpath} exists with other content; accept it as another name "
+                                             "with --name")
+        if not args.yes:
+            print(f"would write {record.relpath}:")
+            print(records.serialize(record), end="")
+            print(f"project: {cand.project}; the record is global: a manual record is not limited to this project")
+            print("your words (not stored):")
+            print("\n".join("  " + line for line in cand.quote.split("\n")))
+            if _repeats(cand.quote, record.description, record.body):
+                print("the stored text repeats your words")
+            print(f"to write it: {command()} evolve accept {cand.id} --yes" + (f" --name {name}" if args.name else ""))
+            return EXIT_OK
+        outcome = store.apply({path: None, ctx.repo / record.relpath: records.serialize(record).encode()},
+                              rule=OWNER_ACCEPT, evidence=[cand.id], reindex=ctx.reindex)
+    if not outcome.applied:
+        print(f"skipped: uncommitted changes in {', '.join(outcome.skipped)}; publish or revert them first")
+        return 1
+    print(f"accepted {cand.id} as {record.key}; share it with `{command()} publish --yes`")
+    return EXIT_OK
+
+
 def cmd_digest(ctx: Context, args: argparse.Namespace) -> int:
     """Print the latest weekly digest, or with --dry-run build one now without writing anything."""
     if args.dry_run:
@@ -580,7 +713,7 @@ def status_lines(repo: Path, state: Path, home: Path | None = None) -> list[str]
         lines.append(f"evolve card: {'sent' if card['ok'] else 'WARN not sent'} for {card['week']}: {card['detail']}")
     pending = len(view.pending)
     if pending:
-        lines.append(f"pending:     {pending} lesson(s), not active")
+        lines.append(f"pending:     {pending} lesson(s), not active; review with `{command()} lesson list`")
     return lines + buttons.status_lines(state, Path.home() if home is None else home)
 
 
@@ -597,6 +730,11 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     q.add_argument("--no-signals", action="store_true", help="skip M1 and M2 (no local model): reconcile, scan, retire, digest")
     q.add_argument("--since", default="14d", help="dry run: only sessions modified within this window (default 14d)")
     q.add_argument("--budget", type=float, default=900, help="stop starting model calls after this many seconds")
+    esub.add_parser("candidates", help="list the rules you stated once (not active), newest first, with your words")
+    q = esub.add_parser("accept", help="turn one rule stated once into a record; without --yes only show it (evolve host)")
+    q.add_argument("id", help="the full 16-character candidate id, as `evolve candidates` prints it")
+    q.add_argument("--name", help="the record name (default: from the description)")
+    q.add_argument("--yes", action="store_true", help="write the record shown by the preview")
     esub.add_parser("listen", help="run the Lark listener for the card's retract and restore buttons (its LaunchAgent runs this)")
     q = esub.add_parser("set-host", help="record this Mac as the evolve host in the store (setup --evolve host runs it)")
     q.add_argument("--name", required=True, help="the Mac's name, shown in the digest and in refusals")
@@ -608,6 +746,9 @@ def add_parsers(sub: argparse._SubParsersAction) -> None:
     q.add_argument("key")
     q = sub.add_parser("restore", help="restore an archived or retracted record (evolve host)")
     q.add_argument("key")
+    from . import lesson
+
+    lesson.add_parsers(sub)
 
 
 def cmd_listen(ctx: Context, args: argparse.Namespace) -> int:
@@ -626,13 +767,17 @@ def cmd_listen(ctx: Context, args: argparse.Namespace) -> int:
 
 
 HANDLERS = {"scan": cmd_scan, "retire": cmd_retire, "run": cmd_run, "forget-host": cmd_forget_host, "set-host": cmd_set_host,
-            "listen": cmd_listen}
+            "listen": cmd_listen, "candidates": cmd_candidates, "accept": cmd_accept}
 
 
 def dispatch(ctx: Context, args: argparse.Namespace) -> int:
     try:
         if args.command == "evolve":
             return HANDLERS[args.evolve_command](ctx, args)
+        if args.command == "lesson":
+            from . import lesson
+
+            return lesson.HANDLERS[args.lesson_command](ctx, args)
         return {"digest": cmd_digest, "retract": cmd_retract, "restore": cmd_restore}[args.command](ctx, args)
     except PermissionError as error:
         raise MemsyncError(EXIT_INVALID, f"cannot access {error.filename or 'a file'} ({error.strerror}); "

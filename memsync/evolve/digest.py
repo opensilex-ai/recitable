@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .promote import Candidate
 
 
 @dataclass(frozen=True)
@@ -22,8 +26,9 @@ class Item:
     local_only: bool = False         # a pending lesson or its tombstone: never on the card
 
 
-# Actions after which the record is live (retract applies) or restorable (restore applies).
-LIVE_ACTIONS = frozenset({"promoted", "pending", "activated", "restored", "reconciled", "archived"})
+# Actions after which the record is live (retract applies) or restorable (restore applies). A pending lesson is
+# reviewed with `lesson accept` and `lesson reject` instead.
+LIVE_ACTIONS = frozenset({"promoted", "accepted", "activated", "restored", "reconciled", "archived"})
 RESTORABLE_ACTIONS = frozenset({"archived", "retracted"})
 
 
@@ -60,6 +65,8 @@ class Digest:
     never_cited: tuple[tuple[str, int], ...]
     command: str                                     # how the user runs memsync on the evolve host (memsync.command())
     problems: tuple[str, ...] = ()                   # a run that failed, and why
+    stated: tuple["Candidate", ...] = ()             # this week's batch of rules stated once: local digest only
+    stated_more: int = 0                             # rules stated once that no week's batch has listed yet
 
 
 _EVIDENCE_LABELS = {
@@ -119,7 +126,7 @@ def _block(text: str, markup: bool) -> list[str]:
     return [prefix + line for line in text.split("\n")]
 
 
-def _local_item(item: Item, markup: bool, cmd: str) -> list[str]:
+def local_item(item: Item, markup: bool, cmd: str) -> list[str]:
     lines = [
         f"{_code(item.key, markup)}: {item.action} (rule: {item.rule})",
         f"Description: {item.description}",
@@ -148,6 +155,9 @@ def _local_item(item: Item, markup: bool, cmd: str) -> list[str]:
         lines.extend(prefix + _code(path, markup) for path in item.paths)
     if item.action in LIVE_ACTIONS:
         lines.append(_code(f"{cmd} retract {item.key}", markup))
+    if item.action == "pending":
+        lines.append(_code(f"{cmd} lesson accept {item.key}", markup))
+        lines.append(_code(f"{cmd} lesson reject {item.key}", markup))
     if item.action in RESTORABLE_ACTIONS:
         lines.append(_code(f"{cmd} restore {item.key}", markup))
     return lines
@@ -169,7 +179,29 @@ def _local_items(items: tuple[Item, ...], markup: bool, cmd: str) -> list[str]:
         for index, item in enumerate(grouped):
             if index:
                 lines.append("")
-            lines.extend(_local_item(item, markup, cmd))
+            lines.extend(local_item(item, markup, cmd))
+    return lines
+
+
+def stated_entry(c: "Candidate", markup: bool, cmd: str) -> list[str]:
+    """One rule stated once, as the local digest and `evolve candidates` print it: the exact body and the quote."""
+    return [
+        f"{_code(c.id, markup)}: {c.form}, project {c.project}, {c.date}",
+        f"Description: {c.description}",
+        "Body:",
+        *_block(c.body, markup),
+        "Quote:",
+        *_block(c.quote, markup),
+        _code(f"{cmd} evolve accept {c.id}", markup),
+    ]
+
+
+def _stated_lines(d: Digest, markup: bool) -> list[str]:
+    lines: list[str] = []
+    for c in d.stated:
+        lines.extend([*([""] if lines else []), *stated_entry(c, markup, d.command)])
+    if d.stated_more:
+        lines.extend([*([""] if lines else []), f"and {d.stated_more} more: {_code(f'{d.command} evolve candidates', markup)}"])
     return lines
 
 
@@ -253,13 +285,15 @@ def _local(d: Digest, markup: bool) -> str:
     pending_lines = _local_items(pending, markup, d.command)
     if pending:
         pending_lines = [
-            "Activation needs your permission; until then they stay pending.",
+            f"Each stays pending until you run {_code(f'{d.command} lesson accept <key>', markup)} "
+            f"or {_code(f'{d.command} lesson reject <key>', markup)}.",
             "",
             *pending_lines,
         ]
     sections = [
         ("What changed", _local_items(changed, markup, d.command)),
         ("Pending lessons (not active)", pending_lines),
+        *([("Stated once (not active)", _stated_lines(d, markup))] if d.stated or d.stated_more else []),
         *_summary_sections(d, markup),
     ]
     for heading, section_lines in sections:
@@ -281,17 +315,13 @@ def terminal(d: Digest) -> str:
 
 def _card_item(item: Item, cmd: str) -> list[str]:
     """Read only the item fields permitted in the remote channel."""
-    lines = [
-        f"{item.key}: {item.action} (rule: {item.rule})",
-        f"Description: {item.description}",
-        "Body:",
-        item.body,
-        f"Scope: {_scope(item)}",
-        "Evidence:",
-    ]
-    lines.extend(evidence_label(method) for method in item.methods)
-    if not item.methods:
-        lines.append("None.")
+    lines = [f"{item.key}: {item.action} (rule: {item.rule})"]
+    # An accepted record's body is a paraphrase that can repeat the owner's words, so its own card names the key only.
+    if item.action != "accepted":
+        lines.extend([f"Description: {item.description}", "Body:", item.body, f"Scope: {_scope(item)}", "Evidence:"])
+        lines.extend(evidence_label(method) for method in item.methods)
+        if not item.methods:
+            lines.append("None.")
     if item.action in LIVE_ACTIONS:
         lines.append(f"{cmd} retract {item.key}")
     if item.action in RESTORABLE_ACTIONS:
@@ -316,6 +346,11 @@ def card_payload(d: Digest) -> dict:
             })
     else:
         sections.append({"heading": "What changed", "lines": ["None."]})
+    pending = sum(item.action == "pending" for item in d.items)
+    if pending:
+        sections.append({"heading": "Pending lessons", "lines": [
+            f"{pending} lesson(s) wait for your review, as of this digest. Their text stays on the evolve host. "
+            f"Run {d.command} lesson list there."]})
     for heading, lines in _summary_sections(d, False):
         if heading == "Problems":
             # Error text can carry a path or a local-only key; the card says only where to look.

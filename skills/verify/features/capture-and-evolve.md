@@ -9,6 +9,7 @@ silex-memory proposes memories from finished Claude Code and Codex sessions with
 - `evolve scan|retire|run|set-host|forget-host` counts usage, archives and runs the scheduled pass (not covered by a journey).
 - `digest` shows the latest weekly digest; `digest --dry-run` builds this week's now (not covered by a journey).
 - `retract <key>` and `restore <key>` turn a record into a restorable tombstone and back, on the evolve host (not covered by a journey).
+- `lesson list|accept|reject` reviews pending lessons one at a time (journey `lesson-review`, with planted pending files).
 - `review` builds and sends the daily Lark card (not covered by a journey; it sends to Lark and OpenAI).
 
 ## How to get to it (user POV)

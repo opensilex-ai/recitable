@@ -504,7 +504,7 @@ def cmd_move_store(args: argparse.Namespace) -> int:
 
 
 def cmd_evolve(args: argparse.Namespace) -> int:
-    """`evolve`, `digest`, `retract` and `restore`; each takes memsync.lock itself where it writes."""
+    """`evolve`, `digest`, `retract`, `restore` and `lesson`; each takes memsync.lock itself where it writes."""
     from .evolve import cli as evolve_cli
 
     repo = store_path()
@@ -924,8 +924,9 @@ COMMANDS = {
     "digest": (cmd_evolve, False),
     "retract": (cmd_evolve, False),
     "restore": (cmd_evolve, False),
+    "lesson": (cmd_evolve, False),
 }
-SELF_LOCKING = ("capture", "inbox", "seed", "review", "doctor", "uninstall", "evolve", "digest", "retract", "restore")
+SELF_LOCKING = ("capture", "inbox", "seed", "review", "doctor", "uninstall", "evolve", "digest", "retract", "restore", "lesson")
 
 
 def build_parser() -> argparse.ArgumentParser:

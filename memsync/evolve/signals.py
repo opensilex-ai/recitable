@@ -20,6 +20,10 @@ AUTOMATED = (
     ("follow-file", re.compile(r"^Read \S+ and follow it exactly")),
 )
 SKILL_BODY = "Base directory for this skill:"
+# A reviewer seat's prompt: typed by a fleet, or pasted whole by the owner relaying it. Only that turn is dropped, because
+# the owner's own turns in the same session still count.
+_REVIEW = r"Review the plan at \S+ \(version [^)]+\) before any code is written"
+REVIEW_PROMPT = re.compile(rf'^(?:{_REVIEW}|<pasted_content id="[^"]*">\s*{_REVIEW}[\s\S]*</pasted_content(?: id="[^"]*")?>\s*$)')
 TURN_MAX = 2000
 QUOTE_MAX = 300
 QUOTE_MIN = 12
@@ -62,6 +66,8 @@ def screen(turns: list[state.Turn]) -> tuple[str | None, list[state.Turn], dict[
             continue
         if turn.text.lstrip().startswith(SKILL_BODY):
             dropped["skill-body"] = dropped.get("skill-body", 0) + 1
+        elif REVIEW_PROMPT.match(turn.text.lstrip()):
+            dropped["review-prompt"] = dropped.get("review-prompt", 0) + 1
         elif len(turn.text) > TURN_MAX:
             dropped["long-turn"] = dropped.get("long-turn", 0) + 1
         else:

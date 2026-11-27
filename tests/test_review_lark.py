@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import memsync  # noqa: E402
 from memsync import MemsyncError  # noqa: E402
 from memsync import EXIT_INDEX  # noqa: E402
 from memsync.review import channel as channel_mod  # noqa: E402
@@ -76,7 +77,7 @@ def test_card_header_counts_buttons_and_lookup_key_values():
     audit = CardItem(cid="a" * 16, description="Temp port", body="Port 9.", reason="task only", label="task-specific")
     card = lark.card(_view([_item(1), _item(2), _item(3)], audit), "2026-11-09-0123abcd")
     assert card["config"]["update_multi"] is True
-    assert card["header"]["title"]["content"] == "orca-memory · Mac · 11-09"
+    assert card["header"]["title"]["content"] == "silex-memory · Mac · 11-09"
     labels = [button["text"]["content"] for button in _buttons(card)]
     assert labels == ["丢弃", "丢弃", "丢弃", "保留它", "同意以上 3 条"]
     for button in _buttons(card):
@@ -276,9 +277,9 @@ def test_update_patches_the_message_with_update_multi_and_the_digest_buttons(tmp
 def test_notice_is_a_plain_text_message():
     pytest.importorskip("lark_oapi")
     client = FakeClient()
-    lark.LarkChannel(client, "ou_paired").notice("orca-memory：今天判定失败")
+    lark.LarkChannel(client, "ou_paired").notice("silex-memory：今天判定失败")
     body = client.messages.created[0].request_body
-    assert body.msg_type == "text" and json.loads(body.content) == {"text": "orca-memory：今天判定失败"}
+    assert body.msg_type == "text" and json.loads(body.content) == {"text": "silex-memory：今天判定失败"}
     assert body.uuid is None
 
 
@@ -346,10 +347,10 @@ def _fake_security(tmp_path: Path, script: str) -> Path:
 def test_secret_is_read_from_the_named_keychain_item(tmp_path, monkeypatch):
     monkeypatch.setattr(secret, "SECURITY", str(_fake_security(tmp_path, "printf 'fake-secret-value\\n'\n")))
     assert secret.app_secret("cli_test") == "fake-secret-value"
-    assert (tmp_path / "security.log").read_text() == "find-generic-password -s orca-memory.lark -a cli_test -w\n"
+    assert (tmp_path / "security.log").read_text() == "find-generic-password -s silex-memory.lark -a cli_test -w\n"
 
 
-@pytest.mark.parametrize("script,why", [("exit 44\n", "no keychain item orca-memory.lark/cli_test"),
+@pytest.mark.parametrize("script,why", [("exit 44\n", "no keychain item silex-memory.lark/cli_test"),
                                         ("exit 51\n", "security exit 51"),
                                         ("exit 0\n", "the keychain item is empty")])
 def test_an_unreadable_secret_fails_closed(tmp_path, monkeypatch, capsys, script, why):
@@ -357,7 +358,7 @@ def test_an_unreadable_secret_fails_closed(tmp_path, monkeypatch, capsys, script
     with pytest.raises(MemsyncError) as caught:
         secret.app_secret("cli_test")
     assert caught.value.code == 2 and why in str(caught.value)
-    assert "security add-generic-password -s orca-memory.lark -a cli_test -w" in str(caught.value)
+    assert "security add-generic-password -s silex-memory.lark -a cli_test -w" in str(caught.value)
     assert capsys.readouterr() == ("", "")
 
 
@@ -367,7 +368,7 @@ def test_an_unreadable_secret_fails_closed(tmp_path, monkeypatch, capsys, script
 class FakeRestClient:
     def __init__(self, bot: dict | None = None) -> None:
         self.calls = []
-        self.bot = {"app_name": "orca-memory", "activate_status": 2} if bot is None else bot
+        self.bot = {"app_name": "silex-memory", "activate_status": 2} if bot is None else bot
         self.auth = SimpleNamespace(v3=SimpleNamespace(tenant_access_token=SimpleNamespace(internal=self._token)))
 
     def _token(self, request):
@@ -433,7 +434,7 @@ def test_check_reports_each_failure_and_skips_the_app_without_a_secret(tmp_path)
     assert not lines["secret"].ok and "secret unreadable" in lines["secret"].detail
     assert not lines["app"].ok and lines["app"].detail == "skipped: no secret"
     assert not lines["paired"].ok
-    assert not lines["judge"].ok and "run memsync review login" in lines["judge"].detail
+    assert not lines["judge"].ok and f"run {memsync.command()} review login" in lines["judge"].detail
     assert not lines["checkout"].ok and "a merge is in progress" in lines["checkout"].detail
     assert not lines["index"].ok and "no memu at" in lines["index"].detail
 

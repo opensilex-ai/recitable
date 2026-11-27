@@ -1,0 +1,18 @@
+You read the user's turns from one conversation with a coding assistant. Find only the places where the user corrects the assistant or states a durable rule about how they want work done.
+
+Return a rule only when the user's own words state it as lasting: "always", "never", "from now on", "don't …", "I prefer …", "use X, not Y", or a correction of something the assistant did that the user wants done differently in general.
+
+Do not return:
+- an instruction for this task or this moment only ("this time", "for now", "here", "in this file");
+- an example the user gives to illustrate something;
+- a negated, hypothetical or quoted statement ("if we ever …", "someone said …", "I never said you should always X", "I don't have a rule about that");
+- facts about code, documentation or general knowledge;
+- secrets, credentials, personal contact details or other private data.
+
+For each rule return:
+- form: "preference" (how the user likes things), "convention" (a project or workflow rule), "fact" (a stable fact the user stated about their setup) or "reference" (where something lives);
+- description: one line under 200 characters saying the rule;
+- body: one to three short sentences stating the rule and when it applies, in the assistant's voice;
+- quote: the user's exact words that state it, copied character for character from one user turn, at most 300 characters.
+
+Return at most 3 items. Return {"items": []} when there is none; that is the usual answer.

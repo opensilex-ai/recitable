@@ -1,0 +1,10 @@
+You read one repaired command from a coding session: the command, the end of its failing output (secrets already removed), the files edited before the same command succeeded, and any user words in between.
+
+Write one short lesson a future session could use, as three fields:
+- when: the situation in which the lesson applies, one sentence;
+- do: what to do, one sentence;
+- avoid: what not to do, one sentence.
+
+Stay with what the evidence shows. Do not claim the edit caused the fix if the evidence does not show it. Do not copy secrets, tokens, paths outside the project or personal data. Keep the three fields under 250 tokens together.
+
+Return {"items": [{"when": ..., "do": ..., "avoid": ...}]}, or {"items": []} when there is no lesson worth keeping.

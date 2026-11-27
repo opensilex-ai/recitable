@@ -12,11 +12,11 @@ import sys
 from pathlib import Path
 
 import hookdir
-from clirepo import ROOT, CliRepo, doc
+from clirepo import ROOT, CliRepo, command_for, doc
 from codexfix import CODEX, make_venv
 from hookdir import installer
 
-BLOCK = hookdir.load_module("install_block", ROOT / "bin" / "install_block.py")
+BLOCK = hookdir.load_module("install_block", ROOT / "memsync" / "bin" / "install_block.py")
 PYTHON_SHIM = """#!/bin/sh
 exec {python} "$@"
 """
@@ -41,7 +41,7 @@ class HostFixture:
         result = self.r.memsync("rebuild")
         assert result.returncode == 0, result.stderr
         if block:
-            BLOCK.main(str(self.repo / "config" / "codex-block.md"), str(self.codex_home / "AGENTS.md"), str(self.repo))
+            BLOCK.main(str(self.repo / "memsync" / "config" / "codex-block.md"), str(self.codex_home / "AGENTS.md"), command_for(self.repo))
         if install:
             self.record = installer.install(self.home, self.codex_home, self.repo, CODEX, self.venv)
             self.version = Path(self.record["version_dir"])
@@ -106,7 +106,7 @@ class HostFixture:
     def hook_run(self, prompt: str = "persimmon", session: str = "s1") -> dict | None:
         """One prompt event through the installed hook, returning the parsed hookSpecificOutput or None."""
         event = {"cwd": "/", "hook_event_name": "UserPromptSubmit", "model": "gpt", "permission_mode": "default", "prompt": prompt, "session_id": session, "transcript_path": "/t", "turn_id": "t"}
-        proc = subprocess.run([str(self.venv / "bin" / "python"), "-I", str(self.version / "codex_prompt_hook.py"), "orca-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, timeout=60)
+        proc = subprocess.run([str(self.venv / "bin" / "python"), "-I", str(self.version / "codex_prompt_hook.py"), "silex-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, timeout=60)
         assert proc.returncode == 0, proc.stderr
         return json.loads(proc.stdout.decode("utf-8")) if proc.stdout else None
 

@@ -80,8 +80,8 @@ def test_logs_tags_and_denied_attempts(tmp_path):
     log.write_text("t01-S-0 retrieve a\nt01-S-0 retrieve b\nt01-H-0 retrieve c\n")
     assert score.log_count(log, "t01-S-0") == 2 and score.log_count(log, "t01-H-0") == 1
     tags = tmp_path / "r.json"
-    tags.write_text(json.dumps({"hits": [{"description": "[orca-memory memory/orca-probe-c1-testnonce-r01 @ abc · source: c1]"}]}))
-    assert score.retrieve_tags(tags) == ["memory/orca-probe-c1-testnonce-r01"]
+    tags.write_text(json.dumps({"hits": [{"description": "[silex-memory memory/silex-probe-c1-testnonce-r01 @ abc · source: c1]"}]}))
+    assert score.retrieve_tags(tags) == ["memory/silex-probe-c1-testnonce-r01"]
     events = [
         {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "x"}},
@@ -110,7 +110,7 @@ def test_miss_diagnostics_three_ways(tmp_path):
     diag = score.diagnostics(task, "S", cell, run, NONCE, scored, False)
     assert diag["miss"] == "fetched but not retrieved"
     (run / "retrieve" / f"{cell}-a1-1.json").write_text(json.dumps({"hits": [
-        {"description": f"[orca-memory memory/orca-probe-c1-{NONCE}-r09 @ abc · source: c1]"}]}))
+        {"description": f"[silex-memory memory/silex-probe-c1-{NONCE}-r09 @ abc · source: c1]"}]}))
     diag = score.diagnostics(task, "S", cell, run, NONCE, scored, False)
     assert diag["target_hit"] is True and diag["miss"] == "retrieved but not used"
 
@@ -153,9 +153,9 @@ def _synthetic_run(tmp_path: Path, missing_tasks=(), missing_cells=()) -> Path:
                     {"version": 1, "cell": cid, "excluded": False, "rc": 0,
                      "subtype": "success", "is_error": False, "stream": f"{cid}.jsonl"}))
                 if record:
-                    target = f"memory/orca-probe-c1-{NONCE}-{record}"
+                    target = f"memory/silex-probe-c1-{NONCE}-{record}"
                     (run / "retrieve" / f"{cid}-a1-1.json").write_text(json.dumps({"hits": [
-                        {"description": f"[orca-memory {target} @ abc · source: c1]"}]}))
+                        {"description": f"[silex-memory {target} @ abc · source: c1]"}]}))
                     with (run / "shim.log").open("a") as handle:
                         handle.write(f"{cid} a1 retrieve x\n")
                     if cond == "H":

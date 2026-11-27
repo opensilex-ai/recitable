@@ -1,4 +1,4 @@
-"""bin/setup-machine.sh end to end on a temporary HOME: uv, ollama, zsh and trash are stubs, the uv tool directory is a
+"""memsync/bin/setup-machine.sh end to end on a temporary HOME: uv, ollama, zsh and trash are stubs, the uv tool directory is a
 pre-seeded fixture memU venv, the embedding endpoint is a loopback fake, and codex is the real one on the temporary
 Codex home. No case reaches the network or the real ~/.codex, ~/.memu or ~/.agents."""
 
@@ -59,6 +59,7 @@ class Setup:
         self.env = {
             **{k: v for k, v in self.r.env.items() if k != "MEMSYNC_MEMU"},
             "PATH": f"{self.stubs}:{os.environ['PATH']}",
+            "MEMSYNC_PYTHON": sys.executable,
             "STUB_LOG": str(self.log),
             "STUB_HOME": str(self.base),
             "STUB_EMBED_URL": self.embed_url,
@@ -74,7 +75,7 @@ class Setup:
                     pass
 
     def run(self, env=None, timeout=300):
-        return subprocess.run(["bash", str(self.repo / "bin" / "setup-machine.sh")], env={**self.env, **(env or {})}, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(["bash", str(self.repo / "memsync" / "bin" / "setup-machine.sh")], env={**self.env, **(env or {})}, capture_output=True, text=True, timeout=timeout)
 
     def calls(self):
         return self.log.read_text() if self.log.exists() else ""
@@ -85,7 +86,7 @@ class Setup:
     def hook_context(self, prompt="persimmon", session="s1"):
         version = Path(json.loads((self.home / ".memu" / "codex-hook" / "installed.json").read_text())["version_dir"])
         event = {"cwd": "/", "hook_event_name": "UserPromptSubmit", "model": "gpt", "permission_mode": "default", "prompt": prompt, "session_id": session, "transcript_path": "/t", "turn_id": "t"}
-        proc = subprocess.run([str(self.venv / "bin" / "python"), "-I", str(version / "codex_prompt_hook.py"), "orca-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, timeout=60)
+        proc = subprocess.run([str(self.venv / "bin" / "python"), "-I", str(version / "codex_prompt_hook.py"), "silex-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, timeout=60)
         assert proc.returncode == 0, proc.stderr
         return json.loads(proc.stdout.decode("utf-8"))["hookSpecificOutput"]["additionalContext"] if proc.stdout else ""
 
@@ -117,7 +118,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(s.status().returncode, 0)
         context = s.hook_context()
         self.assertIn(hook.BANNER, context)
-        self.assertIn("[orca-memory memory/fruit @", context)
+        self.assertIn("[silex-memory memory/fruit @", context)
         self.assertEqual(len(list((s.home / ".memu" / "codex-hook").glob("v-*"))), 1)
         again = self.assert_setup_ok(s)
         self.assertIn("already current", again.stdout)
@@ -134,7 +135,7 @@ class SetupTest(unittest.TestCase):
         for name in ("CODEX_HOME", "MEMSYNC_STATE"):
             with self.subTest(name=name):
                 s = Setup(self)
-                result = s.run(env={name: str(s.base / "elsewhere"), "ORCA_MEMORY_SKIP_CODEX": "1"})
+                result = s.run(env={name: str(s.base / "elsewhere"), "SILEX_MEMORY_SKIP_CODEX": "1"})
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"{name} is set", result.stderr)
                 self.assertTrue(s.untouched())
@@ -231,7 +232,7 @@ class SetupTest(unittest.TestCase):
         self.assertIn("rebuilding: the embedding fingerprint differs from the live endpoint", result.stdout)
         self.assertNotEqual(s.r.current(), before)
         self.assertEqual(s.status().returncode, 0)
-        self.assertIn("[orca-memory memory/fruit @", s.hook_context())
+        self.assertIn("[silex-memory memory/fruit @", s.hook_context())
 
     def test_memu_moved_to_another_commit_is_fixed_by_rerunning_setup(self):
         s = Setup(self)
@@ -259,7 +260,7 @@ class SetupTest(unittest.TestCase):
         result = self.assert_setup_ok(s)
         self.assertIn("rebuilding: the manifest records no embedding fingerprint or memU commit", result.stdout)
         self.assertIn("fingerprint", json.loads((s.r.generation() / "manifest.json").read_text()))
-        self.assertIn("[orca-memory memory/fruit @", s.hook_context())
+        self.assertIn("[silex-memory memory/fruit @", s.hook_context())
         manifest = s.r.generation() / "manifest.json"
         data = json.loads(manifest.read_text())
         manifest.write_text(json.dumps({**data, "memu_commit": "c" * 40}))

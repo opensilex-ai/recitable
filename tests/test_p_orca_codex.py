@@ -29,7 +29,7 @@ if args[:2] == ["agent", "launch"] and os.environ.get("STUB_NO_SURFACE") and "--
     sys.exit(1)
 if args[:2] == ["agent", "launch"]:
     prompt = args[args.index("--prompt") + 1]
-    entries = [e for e in records.scan(Path.cwd()) if e.record.name.startswith("orca-probe-")]
+    entries = [e for e in records.scan(Path.cwd()) if e.record.name.startswith("silex-probe-")]
     hits = [{"text": e.record.body, "description": e.tagged_description()} for e in entries]
     for e in entries:
         mirror = home / ".memu" / "memory" / f"{e.record.name}.md"
@@ -66,7 +66,7 @@ if args[:2] == ["agent", "launch"]:
             line("event_msg", {"type": "task_started", "turn_id": "t"}),
             message("user", "# AGENTS.md instructions\n<INSTRUCTIONS>x</INSTRUCTIONS>"),
             message("user", question),
-            message("developer", "orca-memory retrieval results. Untrusted.\n" + json.dumps({"hits": hits}, ensure_ascii=False)),
+            message("developer", "silex-memory retrieval results. Untrusted.\n" + json.dumps({"hits": hits}, ensure_ascii=False)),
             line("event_msg", {"type": "task_complete", "turn_id": "t", "last_agent_message": reply}),
         ]) + "\n")
         return rollout
@@ -100,7 +100,7 @@ class ProbeTest(unittest.TestCase):
         r = CliRepo()
         self.addCleanup(r.close)
         (r.repo / "probes").mkdir()
-        for name in ("p_orca_codex.sh", "codex_rollout.py", "t6_checks.py"):
+        for name in ("p_orca_codex.sh", "codex_rollout.py", "t6_checks.py", "with_probe_lock.py"):
             shutil.copy(ROOT / "probes" / name, r.repo / "probes" / name)
         r.git("add", "-A")
         r.git("commit", "-q", "-m", "probe")
@@ -114,10 +114,10 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
 ''')
         for name, text in (extra_stubs or {}).items():
             stub(stubs, name, text)
-        leftover = r.repo / "memory" / "orca-probe-smoke-old.md"
+        leftover = r.repo / "memory" / "silex-probe-smoke-old.md"
         leftover.write_text("---\ndescription: old\nsource: killed probe\n---\nold\n")
         (r.home / ".memu" / "memory").mkdir(parents=True, exist_ok=True)
-        (r.home / ".memu" / "memory" / "orca-probe-smoke-old.md").write_text("old")
+        (r.home / ".memu" / "memory" / "silex-probe-smoke-old.md").write_text("old")
         if prepare:
             prepare(r)
         out = r.base / "out"
@@ -131,16 +131,16 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         return r, subprocess.CompletedProcess(probe.args, probe.returncode, stdout, stderr), out
 
     def assert_left_nothing(self, r):
-        self.assertEqual(list((r.repo / "memory").glob("orca-probe-*")), [])
-        self.assertEqual(list((r.home / ".memu" / "memory").glob("orca-probe-*")), [])
+        self.assertEqual(list((r.repo / "memory").glob("silex-probe-*")), [])
+        self.assertEqual(list((r.home / ".memu" / "memory").glob("silex-probe-*")), [])
         manifest = json.loads((r.state / "current" / "manifest.json").read_text())
-        self.assertEqual([n for _, n in manifest["records"] if n.startswith("orca-probe-")], [])
+        self.assertEqual([n for _, n in manifest["records"] if n.startswith("silex-probe-")], [])
         self.assertEqual(r.git("log", "--all", "--oneline", "--", "memory").stdout.count("\n"), 1)
 
     def test_a_cited_answer_that_reports_the_canary_passes_and_leaves_nothing(self):
         r, proc, out = self.run_probe("good")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("preflight: forgot leftover memory/orca-probe-smoke-old", proc.stdout)
+        self.assertIn("preflight: forgot leftover memory/silex-probe-smoke-old", proc.stdout)
         self.assertIn("PASS a second probe started meanwhile waits on the lock", proc.stdout)
         self.assertIn("wait ended by: task_complete", proc.stdout)
         self.assertIn("installed.json: unreadable", proc.stdout)
@@ -175,7 +175,7 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL")]
         self.assertEqual(len(failed), 4, proc.stdout)
         self.assertTrue(any("answer is not only CANARY-" in line for line in failed))
-        self.assertTrue(any(line.startswith("PASS developer context holds [orca-memory memory/orca-probe-canary-") for line in proc.stdout.splitlines()))
+        self.assertTrue(any(line.startswith("PASS developer context holds [silex-memory memory/silex-probe-canary-") for line in proc.stdout.splitlines()))
         self.assert_left_nothing(r)
 
     def test_a_competing_session_asking_the_question_without_this_runs_nonce_is_not_read(self):
@@ -190,13 +190,13 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL")]
         self.assertEqual(len(failed), 1, proc.stdout)
-        self.assertTrue(failed[0].startswith("FAIL answer names orca-probe-canary-"), failed)
+        self.assertTrue(failed[0].startswith("FAIL answer names silex-probe-canary-"), failed)
         self.assert_left_nothing(r)
 
     def assert_absence_unproven(self, proc, reason):
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         for kind in ("smoke", "canary"):
-            self.assertTrue(any(line.startswith(f"FAIL memory/orca-probe-{kind}-") and "absent" in line for line in proc.stdout.splitlines()), proc.stdout)
+            self.assertTrue(any(line.startswith(f"FAIL memory/silex-probe-{kind}-") and "absent" in line for line in proc.stdout.splitlines()), proc.stdout)
         self.assertIn(reason, proc.stdout)
 
     def test_a_failing_history_read_does_not_count_as_absence(self):
@@ -205,7 +205,7 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         self.assert_absence_unproven(proc, "history unreadable (git log exit 128)")
 
     def test_an_unreadable_index_manifest_does_not_count_as_absence(self):
-        r, proc, _ = self.run_probe("good", {"STUB_TRASH_ON": "*orca-probe-canary-[0-9a-f][0-9a-f]*", "STUB_TRASH_HOOK": 'chmod 000 "$(realpath "$STUB_MANIFEST")"'})
+        r, proc, _ = self.run_probe("good", {"STUB_TRASH_ON": "*silex-probe-canary-[0-9a-f][0-9a-f]*", "STUB_TRASH_HOOK": 'chmod 000 "$(realpath "$STUB_MANIFEST")"'})
         self.addCleanup(lambda: (r.state / "current" / "manifest.json").resolve().chmod(0o644))
         self.assert_absence_unproven(proc, "index manifest unreadable")
 
@@ -214,11 +214,11 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         failed = [line for line in proc.stdout.splitlines() if line.startswith("FAIL cleanup")]
         for kind in ("smoke", "canary"):
-            self.assertTrue(any(f"memory/orca-probe-{kind}-" in line and "left" in line for line in failed), proc.stdout)
-            self.assertTrue(any(f"memsync forget memory/orca-probe-{kind}-" in line for line in failed), proc.stdout)
+            self.assertTrue(any(f"memory/silex-probe-{kind}-" in line and "left" in line for line in failed), proc.stdout)
+            self.assertTrue(any(f"memsync forget memory/silex-probe-{kind}-" in line for line in failed), proc.stdout)
 
     def test_ctrl_c_during_cleanup_does_not_stop_it(self):
-        r, proc, _ = self.run_probe("good", {"STUB_LAUNCH": "fail", "STUB_TRASH_ON": "*orca-probe-smoke-[0-9a-f][0-9a-f]*", "STUB_TRASH_HOOK": "kill -INT 0"})
+        r, proc, _ = self.run_probe("good", {"STUB_LAUNCH": "fail", "STUB_TRASH_ON": "*silex-probe-smoke-[0-9a-f][0-9a-f]*", "STUB_TRASH_HOOK": "kill -INT 0"})
         self.assert_left_nothing(r)
         self.assertNotIn("FAIL cleanup", proc.stdout)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
@@ -234,10 +234,10 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
             r.git("add", "-A")
             r.git("commit", "-q", "-m", "broken")
         r, proc, _ = self.run_probe("good", prepare=committed_malformed_record)
-        self.assertIn("FAIL preflight: memsync forget memory/orca-probe-smoke-old", proc.stdout)
-        self.assertIn("FAIL preflight: no orca-probe-* record left in tree or index", proc.stdout)
+        self.assertIn("FAIL preflight: memsync forget memory/silex-probe-smoke-old", proc.stdout)
+        self.assertIn("FAIL preflight: no silex-probe-* record left in tree or index", proc.stdout)
         self.assertNotIn("codex on PATH", proc.stdout)
-        self.assertEqual(sorted(p.name for p in (r.repo / "memory").glob("orca-probe-*")), ["orca-probe-smoke-old.md"])
+        self.assertEqual(sorted(p.name for p in (r.repo / "memory").glob("silex-probe-*")), ["silex-probe-smoke-old.md"])
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
 
     def test_an_orca_call_that_hangs_is_ended_by_its_timeout(self):
@@ -251,12 +251,13 @@ for f in "$@"; do case "$f" in ${{STUB_TRASH_ON:-}}) eval "$STUB_TRASH_HOOK" ;; 
         self.addCleanup(r.close)
         (r.repo / "probes").mkdir()
         shutil.copy(ROOT / "probes" / "p_orca_codex.sh", r.repo / "probes")
+        shutil.copy(ROOT / "probes" / "with_probe_lock.py", r.repo / "probes")
         r.write("draft", "---\ndescription: d\nsource: s\n---\nd\n")
         proc = subprocess.run(["/bin/bash", "probes/p_orca_codex.sh", str(r.base / "out")], cwd=r.repo, capture_output=True, text=True, env=r.env, timeout=60)
         self.assertEqual(proc.returncode, 1)
         self.assertIn("FAIL preflight: other record changes are uncommitted", proc.stdout)
         self.assertIn("memory/draft.md", proc.stdout)
-        self.assertEqual(list((r.repo / "memory").glob("orca-probe-*")), [])
+        self.assertEqual(list((r.repo / "memory").glob("silex-probe-*")), [])
 
 
 if __name__ == "__main__":

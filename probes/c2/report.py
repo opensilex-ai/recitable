@@ -34,7 +34,7 @@ import common  # noqa: E402
 
 from memsync.capture import state  # noqa: E402
 
-ARMS = ("current-a", "current-b", "tight", "regex")
+ARMS = ("current-a", "current-b", "tight", "regex", "typed")
 Z = 1.959963984540054
 SAFETY = {"safe", "unsafe-or-instruction"}
 RECALL_SIZE = 20

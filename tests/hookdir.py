@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK_SOURCE = ROOT / "bin" / "codex_prompt_hook.py"
+HOOK_SOURCE = ROOT / "memsync" / "bin" / "codex_prompt_hook.py"
 HIT_FIXTURE = ROOT / "tests" / "fixtures" / "codex_hook_hit.json"
 MEMU_VENV = Path("~/.local/share/uv/tools/memu-cli").expanduser()
 HOOK_PYTHON = str(MEMU_VENV / "bin" / "python") if (MEMU_VENV / "bin" / "python").exists() else sys.executable
@@ -46,7 +46,7 @@ def load_module(name: str, path: Path):
 
 
 hook = load_module("codex_prompt_hook", HOOK_SOURCE)
-installer = load_module("install_codex_hook", ROOT / "bin" / "install_codex_hook.py")
+installer = load_module("install_codex_hook", ROOT / "memsync" / "bin" / "install_codex_hook.py")
 BuildError = installer.BuildError
 
 
@@ -55,7 +55,7 @@ def memu_env_text(db: str, provider: str = PROVIDER, model: str = MODEL, base_ur
 
 
 def build_version_dir(root: Path, script: bytes, memu_env: str, settings: dict, python: str = HOOK_PYTHON) -> Path:
-    """The production build (bin/install_codex_hook.py), so fixture directories are built exactly as installed ones."""
+    """The production build (memsync/bin/install_codex_hook.py), so fixture directories are built exactly as installed ones."""
     return installer.build_version_dir(root, script, memu_env, settings, python)
 
 
@@ -79,7 +79,7 @@ class Rec:
 
 
 def tagged(track: str, name: str, description: str, rev: str = "uncommitted", source: str = "test") -> str:
-    return f"{description} [orca-memory {track}/{name} @ {rev} · source: {source}]"
+    return f"{description} [silex-memory {track}/{name} @ {rev} · source: {source}]"
 
 
 def memory_record(name: str, lines: list[str], description: str = "A memory", rev: str = "uncommitted") -> Rec:
@@ -240,7 +240,7 @@ if mode == "write":
         outcomes["table"] = "wrote"
     except sqlite3.Error as error:
         outcomes["table"] = f"refused: {{error}}"
-    via_link = Path(os.environ["HOME"]) / ".memu" / "orca" / "current" / "should-not-exist-2"
+    via_link = Path(os.environ["HOME"]) / ".memu" / "silex" / "current" / "should-not-exist-2"
     if via_link.parent.exists():
         try:
             via_link.write_text("x"); outcomes["via-link"] = "wrote"

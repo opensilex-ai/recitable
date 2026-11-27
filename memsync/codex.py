@@ -17,9 +17,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parents[1]
-HOOK_SOURCE = REPO / "bin" / "codex_prompt_hook.py"
-MARKER = "orca-memory-hook=1"
+from . import PACKAGE
+
+HOOK_SOURCE = PACKAGE / "bin" / "codex_prompt_hook.py"
+MARKER = "silex-memory-hook=1"
+# An entry installed before the rename is still ours, so setup replaces it in place and uninstall removes it.
+LEGACY_MARKER = "orca-memory-hook=1"
 REQUEST_DEADLINE = 10.0
 CLOSE_GRACE = 2.0
 CODEX_FALLBACKS = ("/opt/homebrew/bin/codex", "/usr/local/bin/codex", "~/.local/bin/codex")
@@ -36,12 +39,12 @@ def load_module(name: str, path: Path):
 
 
 def load_bin(name: str):
-    """A script under bin/ as a module; bin/ is not a package because setup runs its files directly."""
-    return load_module(name, REPO / "bin" / f"{name}.py")
+    """A script under memsync/bin/ as a module; memsync/bin/ is not a package because setup runs its files directly."""
+    return load_module(name, PACKAGE / "bin" / f"{name}.py")
 
 
 def hook_module():
-    """The repo's bin/codex_prompt_hook.py: the one copy of the warning table and the structure checks."""
+    """The tool's memsync/bin/codex_prompt_hook.py: the one copy of the warning table and the structure checks."""
     return load_bin("codex_prompt_hook")
 
 
@@ -98,7 +101,7 @@ class AppServer:
         self.next_id = 0
         threading.Thread(target=self._read, daemon=True).start()
         try:
-            self.request("initialize", {"clientInfo": {"name": "orca-memory", "version": "1"}, "capabilities": {"experimentalApi": True}})
+            self.request("initialize", {"clientInfo": {"name": "silex-memory", "version": "1"}, "capabilities": {"experimentalApi": True}})
             self._send({"method": "initialized", "params": {}}, time.monotonic() + self.deadline)
         except BaseException:
             self.close()
@@ -214,7 +217,7 @@ def our_entries(listing: dict) -> list[dict]:
 
 
 def is_ours(command: object) -> bool:
-    return isinstance(command, str) and command.endswith(" " + MARKER)
+    return isinstance(command, str) and command.endswith((" " + MARKER, " " + LEGACY_MARKER))
 
 
 def listing_errors(listing: dict) -> list[str]:

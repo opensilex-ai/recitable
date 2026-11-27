@@ -27,7 +27,7 @@ MARKS = {"accepted": "[written]", "rejected": "[dropped]", "needs-terminal": "[n
 
 
 def _markup(view: CardView) -> list[str]:
-    lines = [f"orca-memory · {capture_cli.safe(view.host)} · {capture_cli.safe(view.date)}"]
+    lines = [f"silex-memory · {capture_cli.safe(view.host)} · {capture_cli.safe(view.date)}"]
     if view.state == "merged":
         lines.append(f"merged into {capture_cli.safe(view.merged_into or '')}")
         if view.footer:
@@ -104,7 +104,7 @@ class TerminalChannel:
             self._say(line)
 
     def notice(self, text: str) -> None:
-        self._say(f"orca-memory: {capture_cli.safe(text)}")
+        self._say(f"silex-memory: {capture_cli.safe(text)}")
 
     def fit(self, view: CardView) -> CardView:
         limit = self.max_items

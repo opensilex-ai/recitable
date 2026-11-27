@@ -128,11 +128,11 @@ def test_diagnostics_uses_only_the_scored_attempt(tmp_path):
         json.dumps({"type": "result", "subtype": "success", "result": "ok"}) + "\n")
     (run_dir / "shim.log").write_text(f"{cell} a1 retrieve x\n{cell} a2 retrieve x\n")
     (run_dir / "hook.log").write_text(f"{cell} a1\n{cell} a1 OK\n{cell} a2\n{cell} a2 OK\n")
-    target = f"memory/orca-probe-c1-{test_c1_score.NONCE}-r01"
+    target = f"memory/silex-probe-c1-{test_c1_score.NONCE}-r01"
     (run_dir / "retrieve" / f"{cell}-a1-1-1.json").write_text(
-        json.dumps({"hits": [{"description": "[orca-memory memory/orca-probe-c1-other-r01 @ abc]"}]}))
+        json.dumps({"hits": [{"description": "[silex-memory memory/silex-probe-c1-other-r01 @ abc]"}]}))
     (run_dir / "retrieve" / f"{cell}-a2-1-1.json").write_text(
-        json.dumps({"hits": [{"description": f"[orca-memory {target} @ abc]"}]}))
+        json.dumps({"hits": [{"description": f"[silex-memory {target} @ abc]"}]}))
     task = next(task for task in test_c1_score.TASKS["tasks"] if task["id"] == "t01")
     diag = score.diagnostics(task, "S", cell, run_dir, test_c1_score.NONCE,
                              {"correct": True}, False, f"{cell}-a2.jsonl", 2)

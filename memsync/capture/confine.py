@@ -1,7 +1,7 @@
 """Confinement for capture: the loopback URL rule, the opener, the sandbox profiles and a capped child.
 
 The child pattern (its own session, `alarm` before exec, `killpg` before reaping) is capture's copy of
-`bin/codex_prompt_hook.py`'s `run_confined` with the output cap as a parameter (plan F6); that file is not edited.
+`memsync/bin/codex_prompt_hook.py`'s `run_confined` with the output cap as a parameter (plan F6); that file is not edited.
 """
 
 from __future__ import annotations

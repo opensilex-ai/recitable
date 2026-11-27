@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from memsync.capture import state, transcripts  # noqa: E402
+from memsync.capture.exclude import Exclusions  # noqa: E402
 
 COLUMNS = ["host", "eligible", "skipped", "snapshots", "chunks", "pieces", "split", "quarantined", "unreadable", "proposals",
            "dropped", "candidates", "accepted", "rejected", "prompt_tokens", "eval_tokens", "model_seconds", "wall_seconds",
@@ -32,7 +33,7 @@ def skipped_by_host(home: Path, at: float) -> dict[str, int]:
     for host in HOSTS:
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / DIRS[host]).symlink_to(home / DIRS[host])
-            _, skipped = transcripts.discover(Path(tmp), at, 3 * 86400, 30 * 60)
+            _, skipped = transcripts.discover(Path(tmp), at, 3 * 86400, 30 * 60, Exclusions())
             out[host] = sum(skipped.values())
     return out
 
@@ -76,7 +77,7 @@ def counts(lay: state.Layout) -> dict[str, dict[str, int]]:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--state", type=Path, default=Path("~/.memu/orca").expanduser())
+    p.add_argument("--state", type=Path, default=Path("~/.memu/silex").expanduser())
     p.add_argument("--home", type=Path, default=Path.home())
     p.add_argument("--skipped-at", type=float, required=True, help="epoch seconds for the discovery pass")
     p.add_argument("--server-peak-mb", type=int, required=True)

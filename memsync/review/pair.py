@@ -19,7 +19,8 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import EXIT_INVALID, EXIT_LOCKED, MemsyncError
+from .. import EXIT_INVALID, EXIT_LOCKED, MemsyncError, footprint
+from .. import command as memsync_command
 from . import FILE_MODE, Layout, ensure_private_dir, read_json, write_json
 from .lark import LARK_DOMAIN, LarkChannel, client_for
 from .listener import LISTENER_LABEL
@@ -47,11 +48,11 @@ def update_config(lay: Layout, **values: Any) -> dict:
 
 
 def launchctl() -> str:
-    return os.environ.get("ORCA_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
+    return os.environ.get("SILEX_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
 
 
-def listener_loaded(command: str | None = None) -> bool:
-    proc = subprocess.run([command or launchctl(), "print", f"gui/{os.getuid()}/{LISTENER_LABEL}"],
+def listener_loaded(command: str | None = None, label: str = LISTENER_LABEL) -> bool:
+    proc = subprocess.run([command or launchctl(), "print", f"gui/{os.getuid()}/{label}"],
                           capture_output=True, text=True, timeout=30)
     return proc.returncode == 0
 
@@ -103,22 +104,29 @@ def connect(app_id: str, secret: str, domain: str, on_message: Callable[[Any], N
 
 def pair(lay: Layout, *, app_id: str, repo: Path, host: str | None = None, domain: str = LARK_DOMAIN,
          secret_reader=None, connect_fn=connect, command: str | None = None, code: str | None = None,
-         seconds: float = PAIR_SECONDS, out: Callable[[str], None] = print, confirm: bool = True) -> str:
+         seconds: float = PAIR_SECONDS, out: Callable[[str], None] = print, confirm: bool = True,
+         home: Path | None = None) -> str:
     """Bind the sender of `pair <code>` and write config.json; returns the paired open_id."""
     from .secret import app_secret
 
     if listener_loaded(command):
         raise MemsyncError(EXIT_LOCKED, f"the review listener is loaded and would take the pairing message; stop it "
                                         f"first: launchctl bootout gui/{os.getuid()}/{LISTENER_LABEL}")
+    evolve = footprint.EVOLVE_LISTENER_LABEL
+    if ((home or Path.home()) / "Library" / "LaunchAgents" / f"{evolve}.plist").exists() or listener_loaded(command, evolve):
+        raise MemsyncError(EXIT_LOCKED, f"the evolve Lark listener ({evolve}) is installed on this Mac, and one Lark app "
+                                        f"pairs with one listener; run {memsync_command()} setup --evolve host without "
+                                        f"--lark to remove it first, or, when it has no plist, launchctl bootout "
+                                        f"gui/{os.getuid()}/{evolve}")
     secret = (secret_reader or app_secret)(app_id)
     attempt = Pairing(code or f"{secrets.randbelow(10 ** 6):06d}")
     connect_fn(app_id, secret, domain, attempt.on_message)
-    out(f"Send this direct message to the orca-memory bot in Lark within {int(seconds // 60)} minutes:  "
+    out(f"Send this direct message to the silex-memory bot in Lark within {int(seconds // 60)} minutes:  "
         f"pair {attempt.code}")
     if not attempt.finished.wait(seconds):
-        raise MemsyncError(EXIT_INVALID, "no pairing message arrived in time; run memsync review pair again")
+        raise MemsyncError(EXIT_INVALID, f"no pairing message arrived in time; run {memsync_command()} review pair again")
     if attempt.open_id is None:
-        raise MemsyncError(EXIT_INVALID, f"pairing stopped after {WRONG_LIMIT} wrong codes; run memsync review pair "
+        raise MemsyncError(EXIT_INVALID, f"pairing stopped after {WRONG_LIMIT} wrong codes; run {memsync_command()} review pair "
                                          f"again")
     config = read_config(lay)
     update_config(lay, app_id=app_id, domain=domain, open_id=attempt.open_id, channel="lark",
@@ -127,7 +135,7 @@ def pair(lay: Layout, *, app_id: str, repo: Path, host: str | None = None, domai
     out(f"paired: {attempt.open_id} (config {config_path(lay)})")
     if confirm:
         try:
-            LarkChannel(client_for(app_id, secret, domain), attempt.open_id).notice("orca-memory：已与这台 Mac 配对")
+            LarkChannel(client_for(app_id, secret, domain), attempt.open_id).notice("silex-memory：已与这台 Mac 配对")
         except Exception as error:
             out(f"paired, but the confirmation message failed: {type(error).__name__}")
     return attempt.open_id

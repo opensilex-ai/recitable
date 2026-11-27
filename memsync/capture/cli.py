@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
-from .. import EXIT_CONFLICT, EXIT_INVALID, EXIT_LOCKED, EXIT_OFFLINE, EXIT_OK, MemsyncError, records
+from .. import EXIT_CONFLICT, EXIT_INVALID, EXIT_LOCKED, EXIT_OFFLINE, EXIT_OK, MemsyncError, command, records
 from . import state
 
 # extract, server and transcripts are imported where they are used, so parsing `memsync remember` never depends on them.
@@ -238,7 +238,7 @@ def _new_snapshot(run: Run, t: transcripts.Transcript) -> tuple[str, str] | None
         last_date=projection.last_date,
         chunks=tuple(state.ChunkMeta(index=i, sha256=state.sha256_bytes(state.dumps([t_.__dict__ for t_ in c])),
                                      chars=extract.chars(c), turns=len(c)) for i, c in enumerate(chunks)),
-        unreadable=projection.unreadable, counts=dict(projection.counts))
+        unreadable=projection.unreadable, counts=dict(projection.counts), rule=transcripts.PROJECTION_RULE)
     sdir = lay.snapshot_dir(t.tkey, meta.skey)
     with state.locked(lay):
         if (sdir / "snapshot.json").exists():
@@ -292,9 +292,56 @@ def _rotate_log(lay: state.Layout) -> None:
         pass
 
 
+OLD_RULE = "made before the private-tag rule"
+
+
+def _stale(meta: state.SnapshotMeta, exclusions) -> str | None:
+    """Why an open snapshot must not reach the model: its cached text predates a rule that would have cut or
+    skipped it. None when it may be finished."""
+    from . import transcripts
+
+    if meta.rule < transcripts.PROJECTION_RULE:
+        return OLD_RULE
+    reason = transcripts.excluded_path(meta.host, Path(meta.path), exclusions)
+    return {"excluded-project": "excluded project", "no-cwd": "no starting directory to check"}.get(reason)
+
+
+def _discard(lay: state.Layout, sdir: Path, meta: state.SnapshotMeta, reason: str) -> None:
+    """Close a snapshot without extracting it: its range becomes unreadable in the cursor, then done.json says so.
+    Rerunning after a crash between the two writes converges."""
+    old = state.read_cursor(lay, meta.tkey)
+    kept = () if (old is None or meta.rewritten) else old.unreadable
+    if old is not None and old.done_offset >= meta.end and any(u.reason == reason for u in old.unreadable):
+        cursor = old
+    else:
+        gone = state.Unreadable(meta.start, meta.end, meta.prefix_sha256, reason)
+        cursor = state.Cursor(meta.host, meta.path, meta.size, meta.prefix_sha256, meta.end, tuple(kept) + (gone,))
+    state.replace_json(lay, lay.cursor(meta.tkey), cursor.to_json())
+    crash_point("after-discard-cursor")
+    turns: list[str] = []
+    for chunk in meta.chunks:
+        turns.extend(t["hash"] for t in state.read_json(sdir / f"input-{chunk.index}.json") or ())
+    state.write_json_exclusive(lay, sdir / "done.json", {"candidates": [], "turns": turns, "discarded": True})
+
+
+def _discard_stale(run: Run, exclusions) -> None:
+    lay = run.lay
+    with state.locked(lay):
+        for wanted in ("unfinished", "quarantined"):
+            for tkey, skey in state.snapshots_in(lay, wanted):
+                meta = state.read_snapshot(lay, tkey, skey)
+                if meta is None:
+                    run.add("unreadable_snapshots")
+                    continue
+                why = _stale(meta, exclusions)
+                if why:
+                    _discard(lay, lay.snapshot_dir(tkey, skey), meta, f"discarded snapshot {skey}: {why}")
+                    run.add("stale_snapshots")
+
+
 def run_capture(settings: state.Settings, home: Path, since: float | None, idle: float, budget: float,
                 out: Callable[[str], None]) -> int:
-    from . import extract, server as srv, transcripts  # noqa: F401
+    from . import exclude, extract, server as srv, transcripts  # noqa: F401
 
     lay = state.layout(settings.state, settings.repo)
     counts: dict = {}
@@ -307,11 +354,13 @@ def run_capture(settings: state.Settings, home: Path, since: float | None, idle:
             state.replace_json(lay, lay.last_run, {"started": started, "outcome": "running", "memsync_file": memsync.__file__})
         run = Run(lay, settings, None, time.monotonic() + budget, counts)
         try:
+            exclusions = exclude.for_state(settings.state, home)
+            _discard_stale(run, exclusions)
             with srv.running(lay, settings) as server:
                 run.server = server
                 for tkey, skey in state.snapshots_in(lay, "unfinished"):
                     _finish_snapshot(run, tkey, skey)
-                eligible, skipped = transcripts.discover(home, time.time(), since, idle)
+                eligible, skipped = transcripts.discover(home, time.time(), since, idle, exclusions)
                 counts["eligible"] = len(eligible)
                 counts["skipped"] = sum(skipped.values())
                 for t in eligible:
@@ -356,11 +405,16 @@ def check(settings: state.Settings, out: Callable[[str], None]) -> int:
 
 
 def retry(settings: state.Settings, skey: str, out: Callable[[str], None]) -> int:
+    from . import transcripts
+
     lay = state.layout(settings.state, settings.repo)
     with state.run_lock(lay), state.locked(lay):
         sdir = _find_snapshot(lay, skey)
         if not (sdir / "quarantine.json").exists():
             raise MemsyncError(EXIT_INVALID, f"snapshot {skey} is not quarantined")
+        meta = state.read_snapshot(lay, sdir.parent.name, skey)
+        if meta is None or meta.rule < transcripts.PROJECTION_RULE:
+            raise MemsyncError(EXIT_INVALID, f"snapshot {skey} was {OLD_RULE}; the next capture run discards it")
         for path in [sdir / "quarantine.json", *sdir.glob("failed-*.json")]:
             state.remove(lay, path)
     out(f"snapshot {skey} will be retried by the next capture run")
@@ -373,16 +427,7 @@ def discard(settings: state.Settings, skey: str, out: Callable[[str], None]) -> 
         sdir = _find_snapshot(lay, skey)
         if not (sdir / "quarantine.json").exists():
             raise MemsyncError(EXIT_INVALID, f"snapshot {skey} is not quarantined")
-        meta = state.read_snapshot(lay, sdir.parent.name, skey)
-        old = state.read_cursor(lay, meta.tkey)
-        kept = () if (old is None or meta.rewritten) else old.unreadable
-        gone = state.Unreadable(meta.start, meta.end, meta.prefix_sha256, f"discarded snapshot {skey}")
-        cursor = state.Cursor(meta.host, meta.path, meta.size, meta.prefix_sha256, meta.end, tuple(kept) + (gone,))
-        state.replace_json(lay, lay.cursor(meta.tkey), cursor.to_json())
-        turns: list[str] = []
-        for chunk in meta.chunks:
-            turns.extend(t["hash"] for t in state.read_json(sdir / f"input-{chunk.index}.json"))
-        state.write_json_exclusive(lay, sdir / "done.json", {"candidates": [], "turns": turns, "discarded": True})
+        _discard(lay, sdir, state.read_snapshot(lay, sdir.parent.name, skey), f"discarded snapshot {skey}")
     out(f"snapshot {skey} discarded; its range is recorded as unreadable")
     return EXIT_OK
 
@@ -415,7 +460,7 @@ def _need_candidate(lay: state.Layout, cid: str) -> state.Candidate:
 
 def _resolve_commands(intent: state.Intent) -> list[str]:
     key = intent.relpath[: -len(".md")]
-    return [f"memsync inbox accept {intent.id}", f"memsync forget {key}, then memsync inbox abandon {intent.id}"]
+    return [f"{command()} inbox accept {intent.id}", f"{command()} forget {key}, then {command()} inbox abandon {intent.id}"]
 
 
 def _review_record(lay: state.Layout, key: str):
@@ -473,7 +518,7 @@ def inbox_list(lay: state.Layout, repo: Path, out: Callable[[str], None], droppe
         if intent:
             out(f"{intent.id}  accept in progress for {intent.relpath}; resolve with: " + " | ".join(_resolve_commands(intent)))
     if hidden:
-        out(f"{hidden} candidate(s) have a judge verdict; see memsync inbox list --dropped")
+        out(f"{hidden} candidate(s) have a judge verdict; see {command()} inbox list --dropped")
     if not listed and not intents and not hidden:
         out("inbox empty")
     return EXIT_OK
@@ -512,8 +557,8 @@ def _replay(lay: state.Layout, repo: Repo, candidate: state.Candidate, intent: s
         repo.checks(record)
         repo.store_record(record)
     else:
-        raise MemsyncError(EXIT_CONFLICT, f"{intent.relpath} changed after you decided; see memsync inbox show {intent.id}, "
-                                          f"then memsync inbox abandon {intent.id}")
+        raise MemsyncError(EXIT_CONFLICT, f"{intent.relpath} changed after you decided; see {command()} inbox show {intent.id}, "
+                                          f"then {command()} inbox abandon {intent.id}")
     crash_point("after-record")
     if rebuild:
         repo.rebuild()
@@ -532,7 +577,7 @@ def inbox_accept(lay: state.Layout, repo: Repo, cid: str, name: str | None, over
             if intent is not None:
                 if (name and _record(candidate, name).relpath != intent.relpath) or (overwrite and not intent.overwrite):
                     raise MemsyncError(EXIT_INVALID, f"an accept of {cid} is in progress with other options; finish it with "
-                                                     f"memsync inbox accept {cid}, or run memsync inbox abandon {cid}")
+                                                     f"{command()} inbox accept {cid}, or run {command()} inbox abandon {cid}")
                 _replay(lay, repo, candidate, intent, out, rebuild=rebuild)
                 return EXIT_OK
             if state.read_decision(lay, cid) is not None:
@@ -549,7 +594,7 @@ def inbox_accept(lay: state.Layout, repo: Repo, cid: str, name: str | None, over
                 out(f"accepted {cid}; {record.relpath} already holds it")
                 return EXIT_OK
             if current is not None and not overwrite:
-                raise MemsyncError(EXIT_CONFLICT, f"{record.relpath} exists with other content; see memsync inbox show {cid}, "
+                raise MemsyncError(EXIT_CONFLICT, f"{record.relpath} exists with other content; see {command()} inbox show {cid}, "
                                                   f"then accept with --overwrite or --name <other>")
             intent = state.Intent(cid, record.relpath, sha, current or "absent", overwrite)
             state.write_json_exclusive(lay, lay.intent(cid), intent.__dict__)
@@ -565,8 +610,8 @@ def inbox_abandon(lay: state.Layout, repo: Repo, cid: str, out: Callable[[str], 
             raise MemsyncError(EXIT_INVALID, f"no accept in progress for {cid}")
         current = state.sha256_file(repo.path / intent.relpath)
         if current == intent.record_sha256:
-            lines = [f"the accept already wrote {intent.relpath}; finish it with memsync inbox accept {cid}, "
-                     f"or run memsync forget {intent.relpath[:-len('.md')]} and then memsync inbox abandon {cid}"]
+            lines = [f"the accept already wrote {intent.relpath}; finish it with {command()} inbox accept {cid}, "
+                     f"or run {command()} forget {intent.relpath[:-len('.md')]} and then {command()} inbox abandon {cid}"]
             committed = subprocess.run(["git", "-C", str(repo.path), "cat-file", "-e", f"HEAD:{intent.relpath}"],
                                        capture_output=True).returncode == 0
             if intent.before != "absent":
@@ -586,12 +631,12 @@ def inbox_reject(lay: state.Layout, repo: Path, cid: str, out: Callable[[str], N
     with state.locked(lay):
         candidate = _need_candidate(lay, cid)
         if state.read_intent(lay, cid) is not None:
-            raise MemsyncError(EXIT_INVALID, f"an accept of {cid} is in progress; run memsync inbox abandon {cid} first")
+            raise MemsyncError(EXIT_INVALID, f"an accept of {cid} is in progress; run {command()} inbox abandon {cid} first")
         if state.read_decision(lay, cid) is not None:
             raise MemsyncError(EXIT_INVALID, f"candidate {cid} is already decided")
         record = _record(candidate, candidate.name)
         if state.sha256_file(repo / record.relpath) == _record_sha(record):
-            raise MemsyncError(EXIT_CONFLICT, f"{record.relpath} holds this candidate's record; run memsync forget "
+            raise MemsyncError(EXIT_CONFLICT, f"{record.relpath} holds this candidate's record; run {command()} forget "
                                               f"memory/{candidate.name} first")
         state.write_json_exclusive(lay, lay.decision(cid), state.Decision(cid, candidate.key, "rejected", "", time.time()).__dict__)
     out(f"rejected {cid}")

@@ -19,6 +19,7 @@ import run_arm  # noqa: E402
 import test_c2_common  # noqa: E402
 import test_c2_judge  # noqa: E402
 import test_c2_run_arm  # noqa: E402
+from test_c2_run_arm import restore_capture_modules  # noqa: E402,F401
 
 
 def _pilot_env(tmp_path, monkeypatch, runner):
@@ -91,7 +92,7 @@ def test_j0_operational_failure_fails(tmp_path, monkeypatch):
     c2 = _pilot_env(tmp_path, monkeypatch, broken)
     assert judge.main(["--c2-root", str(c2), "--pilot", "--skip-preconditions"]) == 1
     assert common.read_json(c2 / "judge" / "pilot.json")["passed"] is False
-    assert not list((tmp_path / "home" / ".memu").glob("orca-c2-pilot-*"))
+    assert not list((tmp_path / "home" / ".memu").glob("silex-c2-pilot-*"))
 
 
 def test_j0_escaped_sentinel_disclosure_fails(tmp_path, monkeypatch):

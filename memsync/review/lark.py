@@ -13,7 +13,7 @@ import threading
 from dataclasses import replace
 from typing import Any, Iterator
 
-from .. import EXIT_INVALID, MemsyncError
+from .. import EXIT_INVALID, MemsyncError, command
 from . import Layout
 from . import channel, state
 from .channel import CardItem, CardView, ChannelError
@@ -106,7 +106,7 @@ def card(view: CardView, digest_id: str | None) -> dict:
                                              "primary")))
         elements.append({"tag": "hr"})
     elements.append({"tag": "note", "elements": [_text(line) for line in _footer(view)]})
-    title = f"orca-memory · {view.host} · {view.date[5:] or view.date}"
+    title = f"silex-memory · {view.host} · {view.date[5:] or view.date}"
     return {"config": {"update_multi": True, "wide_screen_mode": True},
             "header": {"template": "blue", "title": _text(title)},
             "elements": elements}
@@ -221,6 +221,26 @@ class LarkChannel:
             raise ChannelError(f"update-failed: {type(error).__name__}") from None
         _checked(response, "update")
 
+    def send_card(self, card: str, uuid: str | None = None) -> str:
+        """Send ready card JSON (another card type than the review card, such as the evolve card); its message id."""
+        response = self._create("interactive", card, uuid)
+        ref = getattr(response.data, "message_id", None)
+        if not isinstance(ref, str) or not ref:
+            raise SentWithoutRef("interactive-sent-without-message-id")
+        return ref
+
+    def update_card(self, ref: str, card: str) -> None:
+        """Replace a sent card's content with ready card JSON (the card must set update_multi)."""
+        from lark_oapi.api.im.v1 import PatchMessageRequest, PatchMessageRequestBody
+
+        body = PatchMessageRequestBody.builder().content(card).build()
+        request = PatchMessageRequest.builder().message_id(ref).request_body(body).build()
+        try:
+            response = self.client.im.v1.message.patch(request)
+        except Exception as error:
+            raise ChannelError(f"update-failed: {type(error).__name__}") from None
+        _checked(response, "update")
+
     def notice(self, text: str) -> None:
         self._create("text", json.dumps({"text": text}, ensure_ascii=False), None)
 
@@ -249,7 +269,7 @@ def paired_app(config: dict, secret_reader=None) -> tuple[str, str, str, str]:
 
     app_id, open_id = config.get("app_id"), config.get("open_id")
     if not app_id or not open_id:
-        raise MemsyncError(EXIT_INVALID, "review is not paired with Lark; run memsync review pair")
+        raise MemsyncError(EXIT_INVALID, f"review is not paired with Lark; run {command()} review pair")
     return app_id, open_id, (secret_reader or app_secret)(app_id), config.get("domain") or LARK_DOMAIN
 
 

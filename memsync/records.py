@@ -13,7 +13,9 @@ from . import EXIT_CONFLICT, EXIT_INVALID, MemsyncError
 TRACKS = ("memory", "skill")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 KEYS = ("description", "source")
-TAG_OPEN = "[orca-memory"
+TAG_OPEN = "[silex-memory"
+# Text written before the rename may carry the old tag, which is refused and redacted the same way.
+TAG_OPENS = (TAG_OPEN, "[orca-memory")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 SOURCE_FORBIDDEN_RE = re.compile(r"[\[\]·]")
 SECRET_RE = re.compile(
@@ -54,7 +56,7 @@ class Entry:
 
     def tagged_description(self) -> str:
         r = self.record
-        return f"{r.description} [orca-memory {r.key} @ {self.rev} · source: {r.source}]"
+        return f"{r.description} [silex-memory {r.key} @ {self.rev} · source: {r.source}]"
 
 
 def _invalid(where: str, why: str) -> MemsyncError:
@@ -92,8 +94,9 @@ def validate_fields(track: str, name: str, description: str, source: str, body: 
             raise _invalid(where, f"{key} is empty")
         if CONTROL_RE.search(value):
             raise _invalid(where, f"{key} contains a control character or a line break")
-    if TAG_OPEN in description:
-        raise _invalid(where, f"description may not contain {TAG_OPEN!r}")
+    for tag in TAG_OPENS:
+        if tag in description:
+            raise _invalid(where, f"description may not contain {tag!r}")
     if SOURCE_FORBIDDEN_RE.search(source):
         raise _invalid(where, "source may not contain '[', ']' or '·'")
     for number, line in enumerate(body.split("\n"), 1):
@@ -196,7 +199,8 @@ def scan(repo: Path, exclude: str | None = None) -> list[Entry]:
 
 
 def digest(entries: list[Entry]) -> str:
-    h = hashlib.sha256()
+    # The tag name is part of every indexed description, so an index built under another tag name is stale.
+    h = hashlib.sha256(TAG_OPEN.encode())
     for entry in sorted(entries, key=lambda e: e.record.key):
         h.update(f"{entry.record.key}\0{entry.rev}\0{len(entry.raw)}\0".encode())
         h.update(entry.raw)

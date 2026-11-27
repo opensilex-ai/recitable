@@ -6,18 +6,17 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import EXIT_INDEX, EXIT_INVALID, MemsyncError
+from . import EXIT_INDEX, EXIT_INVALID, MemsyncError, command
 
-REPO = Path(__file__).resolve().parents[1]
+MEMU_COMMIT = "e84b6fa52446d4ca12af9e479e9e86a18235d34b"
 CONFIG_ENV = "~/.memu/config.env"
-PROBE_TEXT = "orca-memory embedding fingerprint probe"
+PROBE_TEXT = "silex-memory embedding fingerprint probe"
 PROBE_DEADLINE = 20.0
 PINNED_KEYS = ("MEMU_MEMORY_MODE", "MEMU_EMBED_PROVIDER", "MEMU_EMBED_MODEL", "MEMU_BASE_URL", "MEMU_HTTP_PROXY")
 OFFLINE = {
@@ -29,7 +28,11 @@ OFFLINE = {
 }
 SUPPORTED = {"MEMU_EMBED_PROVIDER": "openai", "MEMU_EMBED_MODEL": "nomic-embed-text", "MEMU_BASE_URL": "http://localhost:11434/v1"}
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1")
-SETUP_HINT = "rerun bin/setup-machine.sh"
+
+
+def setup_hint() -> str:
+    """What to run when memU's configuration is missing or unreadable. A function: the command depends on the install."""
+    return f"run: {command()} setup"
 
 
 def config_env_path() -> Path:
@@ -40,9 +43,9 @@ def read_config_env(path: Path) -> dict[str, str]:
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
-        raise MemsyncError(EXIT_INVALID, f"{path}: unreadable ({error.strerror or error}); fix its permissions or {SETUP_HINT}") from None
+        raise MemsyncError(EXIT_INVALID, f"{path}: unreadable ({error.strerror or error}); fix its permissions or {setup_hint()}") from None
     except UnicodeDecodeError:
-        raise MemsyncError(EXIT_INVALID, f"{path}: not valid UTF-8; {SETUP_HINT}") from None
+        raise MemsyncError(EXIT_INVALID, f"{path}: not valid UTF-8; {setup_hint()}") from None
     values: dict[str, str] = {}
     for raw in text.splitlines():
         line = raw.strip()
@@ -75,7 +78,7 @@ def local_only_problem(values: dict[str, str]) -> str | None:
 def check_local_only(values: dict[str, str], where: str) -> None:
     problem = local_only_problem(values)
     if problem:
-        raise MemsyncError(EXIT_INVALID, f"{where}: {problem}; orca-memory supports only a local Ollama embedding endpoint")
+        raise MemsyncError(EXIT_INVALID, f"{where}: {problem}; silex-memory supports only a local Ollama embedding endpoint")
 
 
 def check_ambient(path: Path | None = None, missing_ok: bool = False) -> dict[str, str]:
@@ -89,7 +92,7 @@ def check_ambient(path: Path | None = None, missing_ok: bool = False) -> dict[st
         raise MemsyncError(EXIT_INVALID, f"MEMU_CONFIG_ENV names {named}, not {path}; unset it before running memsync")
     if not path.is_file():
         if not missing_ok:
-            raise MemsyncError(EXIT_INVALID, f"{path} is missing; {SETUP_HINT}")
+            raise MemsyncError(EXIT_INVALID, f"{path} is missing; {setup_hint()}")
         values = {}
     else:
         values = read_config_env(path)
@@ -159,7 +162,7 @@ def embed(base_url: str, model: str, text: str, deadline: float = PROBE_DEADLINE
 def fingerprint(values: dict[str, str], deadline: float = PROBE_DEADLINE) -> Fingerprint:
     for key in ("MEMU_BASE_URL", "MEMU_EMBED_MODEL", "MEMU_EMBED_PROVIDER"):
         if not values.get(key):
-            raise MemsyncError(EXIT_INVALID, f"{key} is not set in the memU config.env; {SETUP_HINT}")
+            raise MemsyncError(EXIT_INVALID, f"{key} is not set in the memU config.env; {setup_hint()}")
     check_local_only(values, "fingerprint")
     vector = embed(values["MEMU_BASE_URL"], values["MEMU_EMBED_MODEL"], PROBE_TEXT, deadline)
     return Fingerprint(values["MEMU_EMBED_PROVIDER"], values["MEMU_EMBED_MODEL"], values["MEMU_BASE_URL"], len(vector), probe_hash(vector))
@@ -187,8 +190,4 @@ def venv_of(memu: str) -> Path:
 
 
 def pinned_memu_commit() -> str:
-    text = (REPO / "bin" / "setup-machine.sh").read_text(encoding="utf-8")
-    match = re.search(r"^MEMU_REF=([0-9a-f]{40})$", text, re.M)
-    if match is None:
-        raise MemsyncError(EXIT_INVALID, "bin/setup-machine.sh has no MEMU_REF line")
-    return match.group(1)
+    return MEMU_COMMIT

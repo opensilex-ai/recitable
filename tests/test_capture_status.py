@@ -1,7 +1,7 @@
 """`memsync.capture.status`: one case per `capture` line, and proof that reading status changes nothing under `S`.
 
 Every state tree is built by hand in a temporary home, and the `launchctl print` is answered by a fake script through
-ORCA_MEMORY_LAUNCHCTL, so no test calls the real launchd, touches the real ~/Library/LaunchAgents, or reads a transcript.
+SILEX_MEMORY_LAUNCHCTL, so no test calls the real launchd, touches the real ~/Library/LaunchAgents, or reads a transcript.
 """
 
 import json
@@ -13,18 +13,19 @@ import time
 import unittest
 from pathlib import Path
 
+import memsync
 from memsync import codex_status
 from memsync.capture import state, status
 
-PLIST = Path("Library") / "LaunchAgents" / "ai.opensilex.orca-memory.capture.plist"
-LABEL = "ai.opensilex.orca-memory.capture"
+PLIST = Path("Library") / "LaunchAgents" / "ai.opensilex.silex-memory.capture.plist"
+LABEL = "ai.opensilex.silex-memory.capture"
 NOW = 1_700_000_000.0
 SOURCE = {
     "memsync/__init__.py": b"\n",
     "memsync/capture/prompt.txt": b"prompt\n",
-    "bin/capture_run.py": b"run\n",
-    "bin/capture_extract.py": b"extract\n",
-    "bin/capture_server_guard.py": b"guard\n",
+    "memsync/bin/capture_run.py": b"run\n",
+    "memsync/bin/capture_extract.py": b"extract\n",
+    "memsync/bin/capture_server_guard.py": b"guard\n",
 }
 
 
@@ -32,7 +33,7 @@ SOURCE = {
 def _load_runner():
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("capture_run_for_tests", Path(__file__).resolve().parents[1] / "bin" / "capture_run.py")
+    spec = importlib.util.spec_from_file_location("capture_run_for_tests", Path(__file__).resolve().parents[1] / "memsync" / "bin" / "capture_run.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -49,14 +50,14 @@ class StatusTest(unittest.TestCase):
         self.repo = self.base / "repo"
         self.home.mkdir()
         self.repo.mkdir()
-        self.state_dir = self.base / "orca"
+        self.state_dir = self.base / "silex"
         self.root = self.private(self.state_dir / "capture")
         self.uid = os.getuid()
         self.settings = self.settings_with(state=self.state_dir)
         self.lay = state.Layout(self.root)
         self.ctl = self.launchctl(0, record=True)
-        os.environ["ORCA_MEMORY_LAUNCHCTL"] = str(self.ctl)
-        self.addCleanup(os.environ.pop, "ORCA_MEMORY_LAUNCHCTL", None)
+        os.environ["SILEX_MEMORY_LAUNCHCTL"] = str(self.ctl)
+        self.addCleanup(os.environ.pop, "SILEX_MEMORY_LAUNCHCTL", None)
 
     # builders
 
@@ -95,7 +96,7 @@ class StatusTest(unittest.TestCase):
 
     def bundle(self, listed=None, files=None, name="a" * 64, mtime=1000.0, interpreter="/usr/bin/python3") -> Path:
         """A bundle signed with the runner's recipe; `name` only salts the signed settings so two bundles differ."""
-        files = {"memsync/__init__.py": b"\n", "bin/capture_run.py": b"run\n"} if files is None else files
+        files = {"memsync/__init__.py": b"\n", "memsync/bin/capture_run.py": b"run\n"} if files is None else files
         listed = {rel: state.sha256_bytes(data) for rel, data in files.items()} if listed is None else listed
         settings = {"model": name, "interpreter": interpreter, "files": listed}
         digest = RUNNER.bundle_digest(files, settings)
@@ -114,7 +115,7 @@ class StatusTest(unittest.TestCase):
         return self.write(self.home / PLIST, plistlib.dumps(data), 0o644)
 
     def install(self, bundle: Path) -> Path:
-        return self.plist(["/usr/bin/python3", "-I", "-B", str(bundle / "bin" / "capture_run.py"), "--quiet"])
+        return self.plist(["/usr/bin/python3", "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"])
 
     def launchctl(self, code: int, record: bool = False) -> Path:
         log = self.base / "launchctl.log"
@@ -220,14 +221,14 @@ class AgentLineTest(StatusTest):
 
     def test_a_bundle_runner_passed_only_as_an_extra_argument_differs(self):
         bundle = self.bundle()
-        self.plist(["/usr/bin/python3", "-I", "-B", "/tmp/other.py", str(bundle / "bin" / "capture_run.py"), "--quiet"])
+        self.plist(["/usr/bin/python3", "-I", "-B", "/tmp/other.py", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"])
         line, report = self.line("capture agent:")
         self.assertTrue(line.startswith("capture agent: FAIL plist differs"), line)
         self.assertTrue(report.failed)
 
     def test_a_plist_running_another_program_with_a_valid_runner_differs(self):
         bundle = self.bundle()
-        self.plist(["/bin/false", "-I", "-B", str(bundle / "bin" / "capture_run.py"), "--quiet"])
+        self.plist(["/bin/false", "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"])
         line, report = self.line("capture agent:")
         self.assertTrue(line.startswith("capture agent: FAIL plist differs"), line)
         self.assertTrue(report.failed)
@@ -235,10 +236,10 @@ class AgentLineTest(StatusTest):
     def test_a_missing_interpreter_fails_with_the_command_that_fixes_it(self):
         gone = str(self.base / "venv" / "bin" / "python")
         bundle = self.bundle(interpreter=gone)
-        self.plist([gone, "-I", "-B", str(bundle / "bin" / "capture_run.py"), "--quiet"])
+        self.plist([gone, "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"])
         line, report = self.line("capture agent:")
         self.assertTrue(line.startswith("capture agent: FAIL interpreter missing"), line)
-        self.assertIn("setup-machine.sh --capture", line)
+        self.assertIn("setup --capture", line)
         self.assertTrue(report.failed)
 
     def test_a_plist_naming_a_runner_outside_the_agent_directory_differs(self):
@@ -246,7 +247,7 @@ class AgentLineTest(StatusTest):
         self.install(self.repo)
         line, report = self.line("capture agent:")
         self.assertTrue(line.startswith("capture agent: FAIL plist differs"), line)
-        self.assertIn(str(self.repo / "bin" / "capture_run.py"), line)
+        self.assertIn(str(self.repo / "memsync" / "bin" / "capture_run.py"), line)
         self.assertTrue(report.failed)
 
     def test_a_plist_naming_the_newest_bundle_loads_when_an_older_one_exists(self):
@@ -305,7 +306,7 @@ class BundleLineTest(StatusTest):
         self.assertEqual(lines, [f"capture bundle: {bundle.name}"])
         self.write(self.repo / "memsync/__init__.py", b"# changed\n", 0o644)
         lines = [line for line in self.report(settings=split).lines if line.startswith("capture bundle:")]
-        self.assertEqual(lines, ["capture bundle: WARN differs from the repo source; rerun bin/setup-machine.sh --capture"])
+        self.assertEqual(lines, [f"capture bundle: WARN differs from the tool's source; run: {memsync.command()} setup --capture"])
 
     def test_a_signed_setting_changed_in_place_is_modified(self):
         bundle = self.ok_bundle()
@@ -322,7 +323,7 @@ class BundleLineTest(StatusTest):
         self.ok_bundle()
         self.write(self.repo / "memsync/__init__.py", b"# changed\n", 0o644)
         line, report = self.line("capture bundle:")
-        self.assertEqual(line, "capture bundle: WARN differs from the repo source; rerun bin/setup-machine.sh --capture")
+        self.assertEqual(line, f"capture bundle: WARN differs from the tool's source; run: {memsync.command()} setup --capture")
         self.assertFalse(report.failed)
 
     def test_fail_when_a_bundle_file_was_modified(self):
@@ -337,10 +338,10 @@ class BundleLineTest(StatusTest):
 
     def test_fail_when_a_listed_file_is_missing(self):
         bundle = self.ok_bundle()
-        (bundle / "bin/capture_extract.py").unlink()
+        (bundle / "memsync/bin/capture_extract.py").unlink()
         line, report = self.line("capture bundle:")
         self.assertTrue(line.startswith("capture bundle: FAIL modified"), line)
-        self.assertIn("bin/capture_extract.py", line)
+        self.assertIn("memsync/bin/capture_extract.py", line)
         self.assertTrue(report.failed)
 
     def test_fail_when_the_bundle_holds_an_unlisted_file(self):
@@ -446,8 +447,9 @@ class IntentsLineTest(StatusTest):
     def test_a_stale_intent_fails_with_the_commands(self):
         self.intent("b" * 16, age=601)
         line, report = self.line("capture intents:")
-        expected = (f"capture intents: FAIL {'b' * 16} older than 10 minutes: memsync inbox accept {'b' * 16} | "
-                    f"memsync forget memory/tea, then memsync inbox abandon {'b' * 16}")
+        m = memsync.command()
+        expected = (f"capture intents: FAIL {'b' * 16} older than 10 minutes: {m} inbox accept {'b' * 16} | "
+                    f"{m} forget memory/tea, then {m} inbox abandon {'b' * 16}")
         self.assertEqual(line, expected)
         self.assertTrue(report.failed)
 
@@ -495,6 +497,46 @@ class StateLocationLineTest(StatusTest):
         self.assertEqual(report.lines[-1], "capture state location: FAIL inside the repo")
         self.assertEqual(len(report.lines), 9, report.lines)
         self.assertTrue(report.failed)
+
+
+class ExcludeLineTest(StatusTest):
+    def exclude(self, text):
+        (self.state_dir / "capture-exclude").write_text(text)
+
+    def lines(self):
+        return [line for line in self.report().lines if line.startswith("capture exclude:")]
+
+    def test_no_file_prints_no_line(self):
+        self.assertEqual(self.lines(), [])
+
+    def test_patterns_are_counted(self):
+        (self.home / "client").mkdir()
+        self.exclude(f"# two\n{self.home}/client\n/work/secret-*\n")
+        self.assertEqual(self.lines(), ["capture exclude: 2 pattern(s)"])
+        self.assertFalse(self.report().failed)
+
+    def test_a_literal_pattern_that_is_not_on_disk_warns(self):
+        self.exclude(f"{self.home}/typo\n")
+        self.assertEqual(self.lines(), [f"capture exclude: WARN 1 pattern(s); not on disk: {self.home}/typo"])
+
+    def test_a_malformed_file_fails_and_names_the_line(self):
+        self.exclude("/ok\nrelative/path\n")
+        report = self.report()
+        self.assertTrue(report.failed)
+        self.assertIn("capture exclude: FAIL", self.lines()[0])
+        self.assertIn("line 2", self.lines()[0])
+
+    def test_a_link_to_nothing_fails(self):
+        (self.state_dir / "capture-exclude").symlink_to(self.base / "gone")
+        self.assertTrue(self.report().failed)
+        self.assertIn("capture exclude: FAIL", self.lines()[0])
+
+    def test_the_line_is_printed_on_a_mac_without_capture_state(self):
+        import shutil
+
+        shutil.rmtree(self.root)
+        self.exclude("/work/secret-*\n")
+        self.assertEqual(self.report().lines, ["capture exclude: 1 pattern(s)", "capture: not set up"])
 
 
 class NotSetUpTest(StatusTest):

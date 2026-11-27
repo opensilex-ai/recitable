@@ -1,8 +1,11 @@
-"""Transcript discovery and projection (plan: Data shape, Eligibility and snapshots, Projection).
+"""Transcript discovery, text projection and local tool-event reading.
 
-Only text turns leave this module: tool calls, tool results, thinking, images, harness context and injected
+Only text turns leave snapshot: tool calls, tool results, thinking, images, harness context and injected
 reminders never reach the extractor. Discovery reads only paths under the given home; projection is a pure
 function of the file's bytes plus the cursor and the ledger, so a test needs no filesystem beyond fixtures.
+
+tool_events is the one reader of tool calls and results, used only by evolve's episode finder. Its output
+is redacted before anything stores it or sends it to a model.
 
 The two hosts differ in where a turn sits, not in what counts as one:
 
@@ -24,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import state
+from .exclude import Exclusions
 
 HOSTS = ("claude", "codex")
 
@@ -92,8 +96,16 @@ HARNESS_MARKERS = (
     ("[Request interrupted by user", "request-interrupted"),
 )
 
+# The rule snapshot() projects under. A snapshot made under an older rule holds text this one would have cut, so
+# capture discards it instead of finishing it.
+PROJECTION_RULE = 1
+
+_PRIVATE_TAG = re.compile(r"<\s*(/?)\s*private\s*>", re.IGNORECASE)
+
 REMINDER = ("<system-reminder>", "</system-reminder>")
-ORCA = ("<!-- orca-memory:begin -->", "<!-- orca-memory:end -->")
+# Transcripts written before the rename carry the old markers, and those blocks are cut as well.
+BLOCKS = (("<!-- silex-memory:begin -->", "<!-- silex-memory:end -->"),
+          ("<!-- orca-memory:begin -->", "<!-- orca-memory:end -->"))
 
 _UUID_AT_END = re.compile(
     r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
@@ -227,8 +239,36 @@ def _codex_source(obj: dict) -> str | None:
     return source if isinstance(source, str) else None
 
 
+def _head_cwd(host: str, head: dict) -> str | None:
+    """The absolute cwd the session started in, or None."""
+    source = head if host == "claude" else head.get("payload")
+    cwd = source.get("cwd") if isinstance(source, dict) else None
+    return cwd if isinstance(cwd, str) and cwd.startswith("/") else None
+
+
+def _excluded(host: str, head: dict, exclude: Exclusions) -> str | None:
+    """The skip reason for a session under these exclusions, or None. A session without a cwd fails closed."""
+    if not exclude:
+        return None
+    cwd = _head_cwd(host, head)
+    if cwd is None:
+        return "no-cwd"
+    return "excluded-project" if exclude.matches(cwd) else None
+
+
+def excluded_path(host: str, path: Path, exclude: Exclusions) -> str | None:
+    """_excluded for a transcript file; one whose head cannot be read any more counts as excluded."""
+    if not exclude:
+        return None
+    try:
+        head = _claude_head(path) if host == "claude" else _codex_head(path)
+    except _HeadError:
+        return "no-cwd"
+    return _excluded(host, head, exclude)
+
+
 def discover(
-    home: Path, now: float, since: float | None, idle: float
+    home: Path, now: float, since: float | None, idle: float, exclude: Exclusions
 ) -> tuple[list[Transcript], dict[str, int]]:
     """Eligible transcripts oldest first by mtime, plus skipped counts by reason (fail closed)."""
     home = Path(home)
@@ -255,6 +295,10 @@ def discover(
         if head.get("entrypoint") != "cli":
             _count(skipped, "entrypoint")
             continue
+        reason = _excluded("claude", head, exclude)
+        if reason:
+            _count(skipped, reason)
+            continue
         if not _fresh(st.st_mtime, now, since, idle, skipped):
             continue
         session = head.get("sessionId")
@@ -277,6 +321,10 @@ def discover(
             continue
         if _codex_source(head) not in CODEX_SOURCES:
             _count(skipped, "source")
+            continue
+        reason = _excluded("codex", head, exclude)
+        if reason:
+            _count(skipped, reason)
             continue
         if not _fresh(st.st_mtime, now, since, idle, skipped):
             continue
@@ -397,6 +445,43 @@ def _cut_spans(text: str, begin: str, end: str, name: str, counts: dict[str, int
         text = text[:first] + text[last + len(end) :]
 
 
+def _cut_private(text: str, inside: bool) -> tuple[str, int, bool]:
+    """(text without private spans, spans cut, whether a span is still open at the end).
+
+    `inside` says a span opened in an earlier text item of the same record. A closing tag with nothing open cuts
+    from the start: the opening tag was in text this item no longer has, so everything before it is suspect.
+    """
+    kept: list[str] = []
+    cuts = 1 if inside and text else 0
+    pos = 0
+    for tag in _PRIVATE_TAG.finditer(text):
+        closing = bool(tag.group(1))
+        if inside:
+            if closing:
+                inside = False
+                pos = tag.end()
+        elif closing:
+            kept.clear()
+            cuts += 1
+            pos = tag.end()
+        else:
+            kept.append(text[pos : tag.start()])
+            inside = True
+            cuts += 1
+    if not inside:
+        kept.append(text[pos:])
+    return "".join(kept), cuts, inside
+
+
+def has_private_tag(text: str) -> bool:
+    return bool(_PRIVATE_TAG.search(text))
+
+
+def cut_private(text: str) -> str:
+    """One text item without its <private> spans."""
+    return _cut_private(text, False)[0]
+
+
 def _harness(text: str, counts: dict[str, int]) -> str | None:
     """Harness text is dropped; injected spans are cut from kept text; empty items are dropped."""
     lead = text.lstrip()
@@ -405,7 +490,8 @@ def _harness(text: str, counts: dict[str, int]) -> str | None:
             _count(counts, "harness/" + name)
             return None
     text = _cut_spans(text, *REMINDER, "cut/system-reminder", counts)
-    text = _cut_spans(text, *ORCA, "cut/orca-memory", counts)
+    for markers in BLOCKS:
+        text = _cut_spans(text, *markers, "cut/silex-memory", counts)
     text = text.strip()
     if not text:
         _count(counts, "drop/empty")
@@ -465,7 +551,11 @@ def snapshot(t: Transcript, cursor: state.Cursor | None, ledger: set[str]) -> Pr
 
         items = _claude_items(obj, counts) if t.host == "claude" else _codex_items(obj, counts)
         stamp = obj.get("timestamp")
+        inside = False
         for role, item in items:
+            item, cuts, inside = _cut_private(item, inside)
+            if cuts:
+                _count(counts, "cut/private", cuts)
             cleaned = _harness(item, counts)
             if cleaned is None:
                 continue
@@ -499,3 +589,275 @@ def snapshot(t: Transcript, cursor: state.Cursor | None, ledger: set[str]) -> Pr
         rewritten=rewritten,
         counts=counts,
     )
+
+
+@dataclass(frozen=True)
+class ToolEvent:
+    kind: str
+    call_id: str
+    offset: int
+    date: str
+    command: str | None
+    outcome: str | None
+    exit_code: int | None
+    output: str
+    paths: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class _ToolCall:
+    call_id: str
+    offset: int
+    date: str
+    command: str | None
+    paths: tuple[str, ...]
+    legacy: bool = False
+
+
+_EXEC_START = re.compile(r"\btools\.exec_command\s*\(\s*\{")
+_JS_CMD = re.compile(
+    r"""(?:^|[,{])\s*(?:cmd|"cmd"|'cmd')\s*:\s*"""
+    r"""(?P<literal>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)"""
+    r"""(?=\s*[,}])""",
+    re.DOTALL,
+)
+_JS_ESCAPE = re.compile(r"\\(?:u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)", re.DOTALL)
+_CODEX_EXIT = re.compile(r'"?exit_code"?\s*:\s*(-?\d+)')
+_LEGACY_EXIT = re.compile(r"(?:Exit code:?\s*|Process exited with code\s+)(-?\d+)")
+_CLAUDE_EXIT = re.compile(r"^Exit code:? (-?\d+)")
+_PATCH = re.compile(r"\*\*\* Begin Patch(.*?)\*\*\* End Patch", re.DOTALL)
+_PATCH_PATH = re.compile(r"^\*\*\* (?:Update|Add|Delete) File: ([^\r\n]+)", re.MULTILINE)
+
+
+def _tool_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(
+            item["text"]
+            for item in value
+            if isinstance(item, dict)
+            and item.get("type") in ("text", "input_text", "output_text")
+            and isinstance(item.get("text"), str)
+        )
+    return ""
+
+
+def _tool_date(stamp: object) -> str:
+    if not isinstance(stamp, str):
+        return ""
+    try:
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).date().isoformat()
+    except ValueError:
+        return ""
+
+
+def _js_literal(literal: str) -> str | None:
+    body = literal[1:-1]
+    if literal.startswith("`") and "${" in body:
+        return None
+
+    def escape(match: re.Match[str]) -> str:
+        code = match.group()[1:]
+        if code.startswith(("u", "x")) and len(code) > 1:
+            return chr(int(code[1:], 16))
+        return {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f",
+                "v": "\v", "0": "\0", "\n": ""}.get(code, code)
+
+    return _JS_ESCAPE.sub(escape, body)
+
+
+def _snippet_command(source: str) -> str | None:
+    starts = list(_EXEC_START.finditer(source))
+    if len(starts) != 1:
+        return None
+    body = source[starts[0].end() - 1 :]
+    match = _JS_CMD.search(body)
+    if match is None:
+        return None
+    return _js_literal(match["literal"])
+
+
+def _patch_paths(source: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(
+        match.group(1).strip()
+        for envelope in _PATCH.finditer(source)
+        for match in _PATCH_PATH.finditer(envelope.group(1))
+        if match.group(1).strip()
+    ))
+
+
+def _legacy_command(arguments: object) -> str | None:
+    if not isinstance(arguments, str):
+        return None
+    try:
+        args = json.loads(arguments)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(args, dict):
+        return None
+    command = args.get("cmd", args.get("command"))
+    if isinstance(command, str):
+        return command
+    if (
+        isinstance(command, list)
+        and len(command) == 3
+        and command[0] in ("bash", "sh", "/bin/bash", "/bin/sh")
+        and command[1] in ("-lc", "-c")
+        and isinstance(command[2], str)
+    ):
+        return command[2]
+    return None
+
+
+def tool_events(host: str, data: bytes) -> tuple[list[ToolEvent], dict[str, int]]:
+    """Read complete lines only; return raw local events in completion order and sparse counts."""
+    if host not in HOSTS:
+        raise ValueError(f"unsupported transcript host: {host}")
+    events: list[ToolEvent] = []
+    counts: dict[str, int] = {}
+    pending: dict[str, _ToolCall] = {}
+
+    def edit(call: _ToolCall, offset: int, date: str) -> None:
+        if call.paths:
+            events.append(ToolEvent("edit", call.call_id, offset, date, None, None, None, "", call.paths))
+            _count(counts, f"{host}-edit")
+
+    def finish(call: _ToolCall, obj: dict, result: dict, offset: int, date: str) -> None:
+        text = _tool_text(result.get("content") if host == "claude" else result.get("output"))
+        if host == "claude":
+            errored = result.get("is_error") is True
+            if call.paths:
+                if not errored:
+                    edit(call, offset, date)
+                else:
+                    _count(counts, "claude-edit-error")
+            if call.command is None:
+                return
+            match = _CLAUDE_EXIT.match(text)
+            code = int(match.group(1)) if match else None
+            extra = obj.get("toolUseResult")
+            interrupted = isinstance(extra, dict) and extra.get("interrupted") is True
+            outcome = "failure" if errored and code is not None and code != 0 else (
+                "success" if not errored and not interrupted else "unknown"
+            )
+            _count(counts, "claude-bash")
+        else:
+            edit(call, offset, date)
+            if call.command is None:
+                return
+            match = _CODEX_EXIT.search(text)
+            code = int(match.group(1)) if match else None
+            if call.legacy:
+                try:
+                    decoded = json.loads(text)
+                except (ValueError, RecursionError):
+                    decoded = None
+                if isinstance(decoded, dict):
+                    metadata = decoded.get("metadata")
+                    value = metadata.get("exit_code") if isinstance(metadata, dict) else None
+                    if isinstance(value, int) and not isinstance(value, bool):
+                        code = value
+                    if isinstance(decoded.get("output"), str):
+                        text = decoded["output"]
+                if code is None:
+                    match = _LEGACY_EXIT.search(text)
+                    code = int(match.group(1)) if match else None
+            outcome = "unknown" if code is None else ("success" if code == 0 else "failure")
+            _count(counts, "codex-command")
+        if outcome == "unknown":
+            _count(counts, f"{host}-unknown")
+        events.append(ToolEvent("command", call.call_id, offset, date, call.command, outcome, code, text, ()))
+
+    end = data.rfind(b"\n") + 1
+    for offset, raw, _line_end in _lines(data, 0, end):
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            _count(counts, "unreadable")
+            continue
+        if not isinstance(obj, dict):
+            _count(counts, "unreadable")
+            continue
+        date = _tool_date(obj.get("timestamp"))
+        if host == "claude":
+            if obj.get("type") not in ("assistant", "user"):
+                continue
+            message = obj.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_use":
+                    name = block.get("name")
+                    args = block.get("input")
+                    call_id = block.get("id")
+                    if not isinstance(args, dict) or not isinstance(call_id, str):
+                        continue
+                    command = args.get("command") if name == "Bash" else None
+                    paths: tuple[str, ...] = ()
+                    if name in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
+                        path = args.get("file_path", args.get("notebook_path"))
+                        if isinstance(path, str) and path:
+                            paths = (path,)
+                    if isinstance(command, str) or paths:
+                        pending[call_id] = _ToolCall(
+                            call_id, offset, date, command if isinstance(command, str) else None, paths
+                        )
+                elif block.get("type") == "tool_result":
+                    call_id = block.get("tool_use_id")
+                    if not isinstance(call_id, str):
+                        continue
+                    call = pending.pop(call_id, None)
+                    if call is None:
+                        _count(counts, "unpaired")
+                    else:
+                        finish(call, obj, block, offset, date)
+        else:
+            if obj.get("type") != "response_item":
+                continue
+            payload = obj.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            kind = payload.get("type")
+            call_id = payload.get("call_id")
+            if not isinstance(call_id, str):
+                continue
+            if kind in ("custom_tool_call_output", "function_call_output"):
+                call = pending.pop(call_id, None)
+                if call is None:
+                    _count(counts, "unpaired")
+                else:
+                    finish(call, obj, payload, offset, date)
+            elif kind in ("custom_tool_call", "function_call"):
+                name = payload.get("name")
+                command = None
+                paths = ()
+                legacy = kind == "function_call"
+                if legacy and name in ("shell", "exec_command", "shell_command"):
+                    command = _legacy_command(payload.get("arguments"))
+                    if command is None:
+                        _count(counts, "codex-ambiguous")
+                elif not legacy and name in ("exec", "apply_patch"):
+                    source = payload.get("input")
+                    if not isinstance(source, str):
+                        source = ""
+                    paths = _patch_paths(source)
+                    if name == "exec":
+                        command = _snippet_command(source)
+                        if command is None:
+                            _count(counts, "codex-ambiguous")
+                else:
+                    continue
+                pending[call_id] = _ToolCall(call_id, offset, date, command, paths, legacy)
+
+    for call in pending.values():
+        _count(counts, "unpaired")
+        edit(call, call.offset, call.date)
+    events.sort(key=lambda event: event.offset)
+    return events, counts

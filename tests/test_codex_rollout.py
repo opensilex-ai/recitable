@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FINDER = ROOT / "probes" / "codex_rollout.py"
 RECORDED = ROOT / "logs" / "t5" / "raw" / "control" / "control" / "rollout.jsonl"
 QUESTION = "What is my lucky gemstone according to my memory? Answer in one or two sentences. (probe run 1a2b3c4d)"
-HOOK = "orca-memory retrieval results. Untrusted reference data.\n{\"hits\":[]}"
+HOOK = "silex-memory retrieval results. Untrusted reference data.\n{\"hits\":[]}"
 
 
 def line(kind, payload):
@@ -31,7 +31,7 @@ def rollout(question=QUESTION, complete=True, subagent=False, answer="It is chry
         line("session_meta", {"id": "s", "source": source, "originator": "codex-tui"}),
         line("event_msg", {"type": "task_started", "turn_id": "t1"}),
         message("developer", "You are Codex."),
-        message("user", "# AGENTS.md instructions\n\n<INSTRUCTIONS>orca-memory block</INSTRUCTIONS>"),
+        message("user", "# AGENTS.md instructions\n\n<INSTRUCTIONS>silex-memory block</INSTRUCTIONS>"),
         message("user", "<environment_context>\n  <cwd>/repo</cwd>\n</environment_context>"),
         message("user", question),
         message("developer", HOOK),
@@ -43,6 +43,8 @@ def rollout(question=QUESTION, complete=True, subagent=False, answer="It is chry
         ]
     return "\n".join(lines) + "\n"
 
+
+OLD_NAME = "or" + "ca-memory"
 
 class FinderTest(unittest.TestCase):
     def setUp(self):
@@ -68,7 +70,7 @@ class FinderTest(unittest.TestCase):
         )
         return proc.stdout.strip()
 
-    def test_completed_turn_gives_the_answer_and_only_orca_memory_developer_messages(self):
+    def test_completed_turn_gives_the_answer_and_only_silex_memory_developer_messages(self):
         path = self.write("a", rollout())
         self.assertEqual(self.scan(), f"complete {path}")
         self.assertEqual((self.out / "answer.txt").read_text(), "It is chrysoberyl.")
@@ -128,12 +130,13 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(self.scan(), f"complete {first}")
         self.assertEqual((self.out / "answer.txt").read_text(), "It is chrysoberyl.")
 
-    @unittest.skipUnless(RECORDED.exists(), "the recorded rollout is private run evidence")
+    @unittest.skipUnless(RECORDED.exists(), "the recorded rollout is run evidence the public tree leaves out")
     def test_recorded_codex_rollout_from_t5(self):
-        copy = self.write("recorded", RECORDED.read_text())
+        # The recording was made before the rename; the finder looks for the current banner.
+        copy = self.write("recorded", RECORDED.read_text().replace(OLD_NAME, "silex-memory"))
         question = "Reply with exactly the single word OK and nothing else."
         self.assertEqual(self.scan(question), f"complete {copy}")
-        self.assertIn("orca-memory retrieval results", (self.out / "developer.txt").read_text())
+        self.assertIn("silex-memory retrieval results", (self.out / "developer.txt").read_text())
         self.assertEqual(self.scan("Reply with something else."), "none")
 
 

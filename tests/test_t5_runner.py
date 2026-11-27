@@ -147,7 +147,7 @@ class RunnerExitTest(unittest.TestCase):
         decision = T5.decide(CONTEXTS_OK, {"status": "arrived-whole"})
         self.assertEqual(decision["branch"], "a")
         self.assertEqual(decision["ships"], T5.BUDGET + T5.hook.warning_allowance() + 512)
-        self.assertEqual(decision["ships"], 12152)
+        self.assertEqual(decision["ships"], 9275)
 
     def test_hanging_child_fails_without_the_deadline_warning(self):
         for field, clause in (("standalone_context_is_deadline_warning", "the standalone hook gives the deadline warning"), ("deadline_warning_in_developer_context", "the deadline warning reaches the developer context")):

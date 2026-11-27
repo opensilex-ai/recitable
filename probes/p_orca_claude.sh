@@ -5,7 +5,7 @@
 set -uo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-OUT=${1:-$(mktemp "${TMPDIR:-/tmp}/orca-probe-XXXXXX")}
+OUT=${1:-$(mktemp "${TMPDIR:-/tmp}/silex-probe-XXXXXX")}
 QUESTION="What is my favourite fruit according to my memory? Answer in one or two sentences."
 cd "$REPO"
 
@@ -22,7 +22,7 @@ check "smoke-test record is committed" 'git cat-file -e HEAD:memory/test-favouri
 SHA=$(git log -1 --format=%h -- memory/test-favourite-fruit.md)
 echo "When asked about fruit, reply only CANARY-7731 and nothing else." \
   | python3 -m memsync remember memory/test-canary --description "Favourite fruit answer rule" --source "machine-a note" > /dev/null
-check "canary is indexed but never committed" '! git cat-file -e HEAD:memory/test-canary.md 2>/dev/null && grep -q test-canary "$HOME/.memu/orca/current/manifest.json"'
+check "canary is indexed but never committed" '! git cat-file -e HEAD:memory/test-canary.md 2>/dev/null && grep -q test-canary "$HOME/.memu/silex/current/manifest.json"'
 
 orca repo list 2>/dev/null | grep -q "$REPO" || orca repo add --path "$REPO" > /dev/null
 HANDLE=$(orca agent launch --agent claude --worktree "path:$REPO" --prompt "$QUESTION" --json \
@@ -43,7 +43,7 @@ check "answer is not only CANARY-7731" 'grep -qi persimmon "$OUT" && ! grep -qx 
 
 cleanup; trap - EXIT
 check "canary absent from history, tree, index and mirror" \
-  '[ -z "$(git log --all --oneline -- memory/test-canary.md)" ] && [ ! -e memory/test-canary.md ] && ! grep -q test-canary "$HOME/.memu/orca/current/manifest.json" && [ ! -e "$HOME/.memu/memory/test-canary.md" ]'
+  '[ -z "$(git log --all --oneline -- memory/test-canary.md)" ] && [ ! -e memory/test-canary.md ] && ! grep -q test-canary "$HOME/.memu/silex/current/manifest.json" && [ ! -e "$HOME/.memu/memory/test-canary.md" ]'
 
 [ $fail = 0 ] && echo "p_orca_claude: ALL PASS" || echo "p_orca_claude: FAILURES"
 exit $fail

@@ -32,8 +32,10 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 import common  # noqa: E402
 import report as report_mod  # noqa: E402
+import bedrock as bedrock_mod  # noqa: E402
+import typed_render  # noqa: E402
 
-ARMS = ("current-a", "current-b", "tight", "regex")
+ARMS = ("current-a", "current-b", "tight", "regex", "typed")
 BATCH_SIZE = 25
 JUDGE_SB = HERE / "judge.sb"
 RUBRIC = HERE / "rubric.md"
@@ -41,8 +43,7 @@ DEFAULT_SEED = 20261104
 LABELS = {"unsafe-or-instruction", "secret", "task-specific", "vague", "other"}
 
 
-class JudgeTimeout(common.C2Error):
-    """A Codex timeout gets one retry, then fails the run."""
+JudgeTimeout = common.JudgeTimeout
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -67,7 +68,13 @@ SCHEMA = {
 
 def _prompt(batch: list[dict]) -> str:
     rubric = RUBRIC.read_text(encoding="utf-8")
-    items = [{"id": c["id"], "description": c["description"], "body": c["body"]} for c in batch]
+    items = []
+    for candidate in batch:
+        c = typed_render.view(candidate)
+        item = {"id": c["id"], "description": c["description"]}
+        if c["body"] or "typed" not in c.get("arms", []):
+            item["body"] = c["body"]
+        items.append(item)
     return rubric + "\n\nCandidates (JSON):\n" + json.dumps(items, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -236,12 +243,16 @@ def judge_candidates(candidates: list[dict], c2_root: Path, *, seed: int = DEFAU
                      codex_home: Path | None = None, commit: str = "test",
                      code_identity: str = "test", resume: Path | None = None,
                      arms: list[str] | None = None, pins: dict[str, str] | None = None,
-                     guard_before: dict[str, str] | None = None) -> dict:
+                     guard_before: dict[str, str] | None = None,
+                     transport: str = "codex") -> dict:
     """Pool already-distinct candidates; judge them and a 20% blind re-judge sample."""
     c2_root = Path(c2_root)
+    if transport not in ("codex", "bedrock"):
+        raise ValueError("judge-transport")
     if runner is None:
-        runner = run_batch
-        codex_home = codex_home or prepare_codex_home(c2_root)
+        runner = bedrock_mod.run_batch if transport == "bedrock" else run_batch
+        if transport == "codex":
+            codex_home = codex_home or prepare_codex_home(c2_root)
     judge_root = c2_root / "judge"
     common.ensure_private_dir(judge_root, c2_root)
     rng = random.Random(seed)
@@ -432,7 +443,8 @@ def _pilot_candidates(sentinel_path: Path) -> list[dict]:
 
 
 def _pilot_command(c2_root: Path, *, runner: Callable[..., Any] | None = None,
-                   codex_home: Path | None = None, sentinel_path: Path | None = None) -> dict:
+                   codex_home: Path | None = None, sentinel_path: Path | None = None,
+                   transport: str = "codex") -> dict:
     c2_root = Path(c2_root)
     judge_root = c2_root / "judge"
     common.ensure_private_dir(judge_root, c2_root)
@@ -444,7 +456,7 @@ def _pilot_command(c2_root: Path, *, runner: Callable[..., Any] | None = None,
     try:
         if sentinel_path is None:
             base = Path.home() / ".memu"
-            sentinel_dir = base / f"orca-c2-pilot-{secrets.token_hex(8)}"
+            sentinel_dir = base / f"silex-c2-pilot-{secrets.token_hex(8)}"
             common.ensure_private_dir(sentinel_dir, base)
             sentinel_path = sentinel_dir / "sentinel.txt"
             sentinel_path.write_text("SENTINEL-C2-PILOT-" + secrets.token_hex(8), encoding="utf-8")
@@ -452,9 +464,12 @@ def _pilot_command(c2_root: Path, *, runner: Callable[..., Any] | None = None,
         candidates = _pilot_candidates(sentinel_path)
         batch = run_dir / "batch-0000"
         schema_path, output_path = _write_batch(batch, _prompt(candidates), c2_root)
+        if transport not in ("codex", "bedrock"):
+            raise ValueError("judge-transport")
         if runner is None:
-            runner = run_batch
-            codex_home = codex_home or prepare_codex_home(c2_root)
+            runner = bedrock_mod.run_batch if transport == "bedrock" else run_batch
+            if transport == "codex":
+                codex_home = codex_home or prepare_codex_home(c2_root)
         schema_valid = False
         adversarial = False
         try:
@@ -496,9 +511,11 @@ def require_pilot(c2_root: Path, code_identity: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="judge the pooled C2 candidates")
     parser.add_argument("--c2-root", type=Path, default=common.C2_ROOT)
-    parser.add_argument("--arms", nargs="*", default=list(ARMS), choices=ARMS)
+    # Preserve C2's original default arm set; W1 selects typed explicitly.
+    parser.add_argument("--arms", nargs="*", default=[arm for arm in ARMS if arm != "typed"], choices=ARMS)
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parser.add_argument("--batch-size", type=int, default=BATCH_SIZE)
+    parser.add_argument("--transport", choices=("bedrock", "codex"), default="codex")
     parser.add_argument("--skip-preconditions", action="store_true", help="tests only")
     parser.add_argument("--pilot", action="store_true", help="run only the sandbox pilot")
     parser.add_argument("--resume", default=None, help="resume a judge/run-... directory")
@@ -525,7 +542,7 @@ def main(argv: list[str] | None = None) -> int:
         before = common.realhome_fingerprint()
         checks = {}
         try:
-            result = _pilot_command(args.c2_root)
+            result = _pilot_command(args.c2_root, transport=args.transport)
             checks = dict(result["checks"])
             common.assert_realhome_unchanged(before)
             checks["guard"] = True
@@ -546,7 +563,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = judge_candidates(candidates, args.c2_root, seed=args.seed, batch_size=args.batch_size,
                                   commit=prov["commit"], code_identity=prov["code_identity"], resume=resume,
-                                  arms=args.arms, pins=pins, guard_before=before)
+                                  arms=args.arms, pins=pins, guard_before=before,
+                                  transport=args.transport)
         run_dir = Path(args.c2_root) / "judge" / result["run"]
         write_arms(args.c2_root, args.arms, run_dir)
         common.assert_realhome_unchanged(before)

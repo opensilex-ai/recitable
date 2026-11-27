@@ -29,7 +29,7 @@ TASKS_PATH = REPO / "probes" / "c1" / "tasks.json"
 DEFAULT_REPORT = REPO / "logs" / "c1" / "report.md"
 DEFAULT_SEED = 20261104
 DEFAULT_RESAMPLES = 10000
-TAG_RE = re.compile(r"\[orca-memory\s+([^\s@]+)\s+@")
+TAG_RE = re.compile(r"\[silex-memory\s+([^\s@]+)\s+@")
 KINDS = ("direct", "implicit", "negative", "refusal", "conflict")
 CONDS = ("S", "H")
 NONCE_RE = re.compile(r"^[a-z0-9]{4,16}$")
@@ -234,7 +234,7 @@ def diagnostics(task: dict, cond: str, cell: str, run: Path, nonce: str, scored:
         and "retrieve" in value["command"]
         for name, value in executed_tool_uses(events))
     record = task.get("record")
-    target = f"memory/orca-probe-c1-{nonce}-{record}" if record else None
+    target = f"memory/silex-probe-c1-{nonce}-{record}" if record else None
     tags = []
     for path in sorted((run / "retrieve").glob(f"{cell}-a{attempt}-*.json")):
         tags.extend(retrieve_tags(path))
@@ -545,7 +545,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
     args = parser.parse_args(argv)
     nonce = validate_nonce(args.nonce)
-    root = Path(os.environ.get("C1_ROOT", "~/.memu/orca-c1")).expanduser()
+    root = Path(os.environ.get("C1_ROOT", "~/.memu/silex-c1")).expanduser()
     run = root / f"run-{nonce}"
     prov = common.git_provenance()
     tasks = json.loads(TASKS_PATH.read_text(encoding="utf-8"))["tasks"]

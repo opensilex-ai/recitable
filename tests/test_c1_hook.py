@@ -16,14 +16,14 @@ def _run_dir(tmp_path: Path) -> Path:
     run = tmp_path / "run-testnonce"
     (run / "bin").mkdir(parents=True)
     shutil.copy2(ROOT / "probes" / "c1" / "push_hook.py", run / "push_hook.py")
-    block = (ROOT / "config" / "claude-block.md").read_text().replace("memu-claude-code retrieve", f"{run / 'bin' / 'memu-claude-code'} retrieve")
+    block = (ROOT / "memsync" / "config" / "claude-block.md").read_text().replace("memu-claude-code retrieve", f"{run / 'bin' / 'memu-claude-code'} retrieve")
     (run / "block.md").write_text(block)
     (run / "hook.log").write_text("")
     shim = run / "bin" / "memu-claude-code"
     shim.write_text(
         '#!/bin/bash\n'
         'printf \'%s %s\\n\' "${C1_CELL:-}" "$*" >> "$(cd "$(dirname "$0")/.." && pwd)/shim.log"\n'
-        'printf \'{"hits": [{"description": "memory/orca-probe-c1-testnonce-r01 @ abc · source: c1"}]}\\n\'\n')
+        'printf \'{"hits": [{"description": "memory/silex-probe-c1-testnonce-r01 @ abc · source: c1"}]}\\n\'\n')
     shim.chmod(0o755)
     return run
 
@@ -42,7 +42,7 @@ def test_hook_uses_raw_prompt_and_emits_banner_plus_retrieve(tmp_path):
     banner = next(line.strip() for line in (run / "block.md").read_text().splitlines()
                   if line.strip() and not line.startswith("#"))
     assert out["additionalContext"] == banner + "\n" + (
-        '{"hits": [{"description": "memory/orca-probe-c1-testnonce-r01 @ abc · source: c1"}]}\n')
+        '{"hits": [{"description": "memory/silex-probe-c1-testnonce-r01 @ abc · source: c1"}]}\n')
     assert (run / "hook.log").read_text() == "t01-H-0 a1\nt01-H-0 a1 OK\n"
     log = (run / "shim.log").read_text()
     assert log.startswith("t01-H-0 retrieve ")

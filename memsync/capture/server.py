@@ -26,8 +26,8 @@ from .. import EXIT_OFFLINE, MemsyncError
 from . import confine, state
 
 CLOUD_MODEL = "gpt-oss:20b-cloud"
-GUARD = Path("bin") / "capture_server_guard.py"
-TMP_PREFIX = "orca-capture-"
+GUARD = state.RUNNER_DIR / "capture_server_guard.py"
+TMP_PREFIX = "silex-capture-"
 VERSION_WAIT = 30.0
 GUARD_WAIT = 15.0
 KILL_WAIT = 5.0
@@ -153,7 +153,7 @@ def _rmtree(path: str | None) -> None:
 
 
 def _sweep_tmpdirs(lay: state.Layout) -> None:
-    """Remove leftover orca-capture-* directories older than an hour, except the one daemon.json names."""
+    """Remove leftover silex-capture-* directories older than an hour, except the one daemon.json names."""
     record = state.read_json(lay.daemon)
     keep = os.path.realpath(record.get("tmpdir") or "") if isinstance(record, dict) else ""
     now = time.time()
@@ -186,7 +186,7 @@ def _server_env(settings: state.Settings, token: str, tmpdir: Path) -> dict[str,
         "OLLAMA_KEEP_ALIVE": "5m",
         "OLLAMA_FLASH_ATTENTION": "1",
         "OLLAMA_KV_CACHE_TYPE": "q8_0",
-        "ORCA_CAPTURE_SERVER": token,
+        "SILEX_CAPTURE_SERVER": token,
     }
 
 
@@ -210,7 +210,7 @@ def _recover(lay: state.Layout, settings: state.Settings) -> None:
                 state.remove(lay, lay.daemon)
             _rmtree(record.get("tmpdir"))
         else:
-            if not isinstance(token, str) or f"ORCA_CAPTURE_SERVER={token}" not in _environment_of(listener):
+            if not isinstance(token, str) or f"SILEX_CAPTURE_SERVER={token}" not in _environment_of(listener):
                 raise ServerError("port")
             try:
                 group = os.getpgid(listener)

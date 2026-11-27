@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 WATCHED = ("~/.codex/config.toml", "~/.codex/AGENTS.md", "~/.codex/hooks.json", "~/.memu/config.env")
-CURRENT = "~/.memu/orca/current"
-ORCA_TREE = "~/.memu/orca"
+CURRENT = "~/.memu/silex/current"
+SILEX_TREE = "~/.memu/silex"
 
 
 def fingerprint() -> dict[str, str]:
@@ -23,8 +23,8 @@ def fingerprint() -> dict[str, str]:
         state[CURRENT] = os.readlink(Path(CURRENT).expanduser())
     except OSError:
         state[CURRENT] = "absent"
-    root = Path(ORCA_TREE).expanduser()
-    state[ORCA_TREE] = tree_fingerprint(root) if root.is_dir() else "absent"
+    root = Path(SILEX_TREE).expanduser()
+    state[SILEX_TREE] = tree_fingerprint(root) if root.is_dir() else "absent"
     return state
 
 

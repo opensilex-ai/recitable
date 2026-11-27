@@ -137,6 +137,27 @@ class Settings:
         return cls(**{k: Path(v) if k in paths else v for k, v in data.items() if k in cls.__dataclass_fields__})
 
 
+RUNNER_DIR = Path("memsync/bin")
+# Agents installed before A3 (2026-11-09) run <bundle>/bin/capture_run.py. Delete once the owner's two Macs have rerun
+# `memsync setup --capture --review`.
+LEGACY_RUNNER_DIR = Path("bin")
+CAPTURE_DATA = ("memsync/capture/prompt.txt",)
+
+
+def bundle_files(tool: Path, data: tuple[str, ...] = CAPTURE_DATA) -> dict[str, bytes]:
+    """Every file an agent bundle copies from `tool`: each regular `memsync/**/*.py`, then `data`, keyed by relative
+    POSIX path. One recipe for the installers and for status. A missing data file raises FileNotFoundError."""
+    files: dict[str, bytes] = {}
+    package = tool / "memsync"
+    if package.is_dir():
+        for path in sorted(package.rglob("*.py")):
+            if path.is_file() and not path.is_symlink():
+                files[path.relative_to(tool).as_posix()] = path.read_bytes()
+    for rel in data:
+        files[rel] = (tool / rel).read_bytes()
+    return files
+
+
 DEFAULT_PORT = 11987
 DEFAULT_MODEL = "qwen2.5:14b"
 ALLOWED_MODELS = ("qwen2.5:14b", "qwen2.5:7b", "qwen2.5-14b-ctx16k:latest", "qwen2.5-7b-ctx16k:latest")
@@ -468,6 +489,7 @@ class SnapshotMeta:
     chunks: tuple[ChunkMeta, ...]
     unreadable: tuple[Unreadable, ...] = ()
     counts: dict = field(default_factory=dict)
+    rule: int = 0  # transcripts.PROJECTION_RULE at projection; 0 for a snapshot stored before the field existed
 
     @property
     def skey(self) -> str:

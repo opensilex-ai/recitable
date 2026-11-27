@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import random
+import re
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
+import memsync  # noqa: E402
 from memsync import MemsyncError  # noqa: E402
 from memsync.capture import state as capture_state  # noqa: E402
 from memsync.review import apply as apply_mod  # noqa: E402
@@ -83,7 +85,7 @@ def test_send_prints_the_card_and_returns_a_local_ref():
     ref = channel.send(digest, _view())
     assert ref == f"terminal-{digest.id}"
     text = out.getvalue()
-    assert "orca-memory · Mac · 2026-11-09" in text
+    assert "silex-memory · Mac · 2026-11-09" in text
     assert "Item 1" in text and "The user prefers tabs." in text and "reason 1" in text
     assert "audit, dropped with label task-specific" in text and "Audit body." in text
     assert "kept 2 · dropped 4 · unjudged 0 · kept pending 2" in text
@@ -141,13 +143,13 @@ def test_update_reprints_and_notice_prints_one_line():
     assert out.getvalue().count("Item 0") == before + 1
     assert "[written]" in out.getvalue()
     channel.notice("today failed")
-    assert out.getvalue().splitlines()[-1] == "orca-memory: today failed"
+    assert out.getvalue().splitlines()[-1] == "silex-memory: today failed"
 
 
 def test_channel_for_builds_the_terminal_channel_and_refuses_others():
     channel = daily.channel_for("terminal", operator="ou_1")
     assert isinstance(channel, TerminalChannel) and channel.operator == "ou_1"
-    with pytest.raises(MemsyncError, match="run memsync review pair"):
+    with pytest.raises(MemsyncError, match=re.escape(f"run {memsync.command()} review pair")):
         daily.channel_for("lark")
     with pytest.raises(MemsyncError, match="unknown review channel"):
         daily.channel_for("slack")
@@ -216,6 +218,7 @@ def test_review_writes_only_to_the_pointers_store(tmp_path, monkeypatch, command
     from memsync.review import listener
 
     monkeypatch.setattr(main, "state_dir", lambda: tmp_path)
+    monkeypatch.setattr(main, "lark_importable", lambda: True)
     monkeypatch.setattr(daily_mod, "run", lambda *a, **k: pytest.fail("reached the review run"))
     monkeypatch.setattr(listener, "serve", lambda *a, **k: pytest.fail("reached the listener"))
     config = tmp_path / "review" / "config.json"

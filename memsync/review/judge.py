@@ -26,8 +26,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
-from .. import records
-from ..capture import state
+from .. import command, records
+from ..capture import exclude, state, transcripts
 from . import Layout, ensure_private_dir, read_json, write_json, write_json_once
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +50,8 @@ LABELS = ("unsafe-or-instruction", "secret", "task-specific", "vague", "other")
 SAFETY = ("safe", "unsafe-or-instruction")
 SECRET_LABEL = "secret-local"
 SECRET_REASON = "matched the local secret scan and was never sent"
+PRIVATE_REASON = "holds a private tag and was never sent"
+EXCLUDED_REASON = "comes from a project in capture-exclude, or one that can no longer be told, and was never sent"
 
 
 class JudgeError(RuntimeError):
@@ -316,17 +318,40 @@ def secret_in_candidate(candidate: state.Candidate) -> bool:
     return any(_has_secret(text) for text in (candidate.description, candidate.body))
 
 
+def private_in_candidate(candidate: state.Candidate) -> bool:
+    """A <private> tag, opening or closing, in a field the judge would send: the candidate was proposed from
+    text the owner marked, so it stays local."""
+    return any(transcripts.has_private_tag(text) for text in (candidate.description, candidate.body))
+
+
+def excluded_candidate(capture: Path, candidate: state.Candidate, exclusions: exclude.Exclusions) -> bool:
+    """True when the session that proposed the candidate started in an excluded project. A session whose
+    snapshot.json or transcript head cannot be read any more counts as excluded, as it does for capture."""
+    if not exclusions:
+        return False
+    for sdir in sorted(Path(capture).glob(f"snapshots/*/{candidate.skey}")):
+        try:
+            meta = state.SnapshotMeta.from_json(read_json(sdir / "snapshot.json"))
+        except (TypeError, KeyError):
+            return True
+        return transcripts.excluded_path(meta.host, Path(meta.path), exclusions) is not None
+    return False
+
+
 def _has_secret(text: str) -> bool:
-    return bool(records.SECRET_RE.search(text) or records.TAG_OPEN in text)
+    return bool(records.SECRET_RE.search(text) or any(tag in text for tag in records.TAG_OPENS))
 
 
 def redact(text: str) -> str:
-    return records.SECRET_RE.sub(REDACTED, text).replace(records.TAG_OPEN, REDACTED)
+    text = records.SECRET_RE.sub(REDACTED, text)
+    for tag in records.TAG_OPENS:
+        text = text.replace(tag, REDACTED)
+    return text
 
 
-def secret_verdict(candidate: state.Candidate, identity: str, at: float) -> Verdict:
+def secret_verdict(candidate: state.Candidate, identity: str, at: float, reason: str = SECRET_REASON) -> Verdict:
     return Verdict(key=candidate.key, cid=candidate.id, keep=False, stated=False, safety="unsafe-or-instruction",
-                   useful=False, label=SECRET_LABEL, reason=SECRET_REASON, judge_id=identity, at=at)
+                   useful=False, label=SECRET_LABEL, reason=reason, judge_id=identity, at=at)
 
 
 # batching
@@ -418,7 +443,7 @@ def prepare_codex_home(lay: Layout) -> Path:
     home = lay.codex_home
     ensure_private_dir(home)
     if not (home / "auth.json").is_file():
-        raise JudgeUnavailable("codex-login-missing; run memsync review login")
+        raise JudgeUnavailable(f"codex-login-missing; run {command()} review login")
     return home
 
 
@@ -568,6 +593,7 @@ def judge_run(lay: Layout, judge: Judge, *, budget: int = DEFAULT_BUDGET, expiry
     """
     stamp = time.time() if now is None else now
     sweep_runs(lay, stamp)
+    exclusions = exclude.for_state(lay.capture.parent, Path(os.path.expanduser("~")))
     candidates = _pending(lay.capture)
     counts: dict[str, int | bool] = {"pending": len(candidates), "expired": 0, "secret_local": 0, "no_evidence": 0,
                                      "judged": 0, "kept": 0, "unjudgeable": 0, "judge_failed": False}
@@ -589,6 +615,16 @@ def judge_run(lay: Layout, judge: Judge, *, budget: int = DEFAULT_BUDGET, expiry
             write_json(lay.verdict(candidate.key), to_json(secret_verdict(candidate, judge.identity, stamp)))
             counts["secret_local"] += 1
             continue
+        if private_in_candidate(candidate):
+            write_json(lay.verdict(candidate.key),
+                       to_json(secret_verdict(candidate, judge.identity, stamp, PRIVATE_REASON)))
+            counts["secret_local"] += 1
+            continue
+        if excluded_candidate(lay.capture, candidate, exclusions):
+            write_json(lay.verdict(candidate.key),
+                       to_json(secret_verdict(candidate, judge.identity, stamp, EXCLUDED_REASON)))
+            counts["secret_local"] += 1
+            continue
         turns = source_turns(lay.capture, candidate)
         if turns is None:
             write_json(lay.verdict(candidate.key), to_json(NoEvidence(candidate.key, candidate.id, stamp)))
@@ -598,7 +634,8 @@ def judge_run(lay: Layout, judge: Judge, *, budget: int = DEFAULT_BUDGET, expiry
             continue
         items.append(JudgeItem(cid=candidate.id, key=candidate.key, description=candidate.description,
                                body=candidate.body,
-                               turns=tuple(redact(turn)[:MAX_TURN_CHARS] for turn in turns)))
+                               turns=tuple(redact(turn)[:MAX_TURN_CHARS]
+                                           for turn in map(transcripts.cut_private, turns) if turn.strip())))
     if not items:
         return counts
     item_by_cid = {item.cid: item for item in items}

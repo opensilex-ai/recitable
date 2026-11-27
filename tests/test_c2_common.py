@@ -25,7 +25,7 @@ def _repo(tmp_path: Path) -> Path:
     repo.mkdir()
     (repo / ".gitignore").write_text("__pycache__/\n")
     (repo / "tracked.txt").write_text("one\n")
-    for name in ("probes", "memsync", "config", "bin"):
+    for name in ("probes", "memsync"):
         (repo / name).mkdir()
         (repo / name / "marker").write_text(name + "\n")
     (repo / "tests").mkdir()
@@ -128,7 +128,7 @@ def test_realhome_guard_difference_fails_without_printing_values():
 
 
 def test_ensure_private_dir_creates_and_chmods_every_level(tmp_path):
-    c2 = tmp_path / "orca-c2"
+    c2 = tmp_path / "silex-c2"
     common.ensure_private_dir(c2, c2)
     deep = c2 / "a" / "b" / "c"
     common.ensure_private_dir(deep, c2)
@@ -156,7 +156,7 @@ def test_ensure_private_dir_does_not_chmod_a_preexisting_root(tmp_path):
     root = tmp_path / "home" / ".memu"
     root.mkdir(parents=True)
     root.chmod(0o755)
-    child = root / "orca-c2-pilot-x"
+    child = root / "silex-c2-pilot-x"
     common.ensure_private_dir(child, root)
     assert root.stat().st_mode & 0o777 == 0o755
     assert child.stat().st_mode & 0o777 == 0o700

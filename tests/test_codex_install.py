@@ -21,7 +21,7 @@ from hookdir import hook, installer
 from memsync import codex as cx
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALL_BLOCK = hookdir.load_module("install_block", ROOT / "bin" / "install_block.py")
+INSTALL_BLOCK = hookdir.load_module("install_block", ROOT / "memsync" / "bin" / "install_block.py")
 REAL_SHAPED = """model = "gpt-6.1-sol"
 model_reasoning_effort = "high"
 approvals_reviewer = "user"
@@ -106,8 +106,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(len(groups), 1)
         entry = groups[0]["hooks"][0]
         version = Path(record["version_dir"])
-        self.assertEqual(entry["command"], f"{f.venv}/bin/python -I {version}/codex_prompt_hook.py orca-memory-hook=1")
-        self.assertEqual((entry["type"], entry["timeout"], entry["statusMessage"]), ("command", 10, "Retrieving orca-memory"))
+        self.assertEqual(entry["command"], f"{f.venv}/bin/python -I {version}/codex_prompt_hook.py silex-memory-hook=1")
+        self.assertEqual((entry["type"], entry["timeout"], entry["statusMessage"]), ("command", 10, "Retrieving silex-memory"))
         installed_hook = hookdir.load_module("installed_hook", version / "codex_prompt_hook.py")
         self.assertEqual(entry["additionalContextLimit"], 6000 + installed_hook.warning_allowance() + 512)
         self.assertEqual(entry["additionalContextLimit"] * 4, 4 * (6000 + installed_hook.warning_allowance()) + 2048)
@@ -143,7 +143,7 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(ours["trustStatus"], "trusted")
 
     def test_a_group_holding_our_entry_and_another_hook_is_refused_and_nothing_changes(self):
-        shared = '[hooks]\nUserPromptSubmit = [{ hooks = [{ type = "command", command = "/usr/bin/true other-tool", timeout = 3 }, { type = "command", command = "/usr/bin/python3 -I /old/v-0/codex_prompt_hook.py orca-memory-hook=1", timeout = 10 }] }]\n'
+        shared = '[hooks]\nUserPromptSubmit = [{ hooks = [{ type = "command", command = "/usr/bin/true other-tool", timeout = 3 }, { type = "command", command = "/usr/bin/python3 -I /old/v-0/codex_prompt_hook.py silex-memory-hook=1", timeout = 10 }] }]\n'
         f = CodexFixture(self, config_toml=shared)
         before = f.files()
         with self.assertRaises(installer.InstallError) as caught:
@@ -152,7 +152,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("/usr/bin/true other-tool", str(caught.exception))
         self.assertEqual(f.files(), before)
         self.assertFalse((f.hook_root / "installed.json").exists())
-        self.assertEqual(sorted(f.codex_home.glob("config.toml.orca-memory.*.bak")), [])
+        self.assertEqual(sorted(f.codex_home.glob("config.toml.silex-memory.*.bak")), [])
 
     def test_layer_decision_names_a_foreign_layer(self):
         read = {
@@ -213,7 +213,7 @@ class InstallTest(unittest.TestCase):
         for key, value in before.items():
             self.assertEqual(after.get(key), value, key)
         self.assertEqual(len(f.config()["hooks"]["state"]), 3)
-        backups = list(f.codex_home.glob("config.toml.orca-memory.*.bak"))
+        backups = list(f.codex_home.glob("config.toml.silex-memory.*.bak"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups[0].read_text(), REAL_SHAPED)
         self.assertEqual(oct(backups[0].stat().st_mode & 0o777), "0o600")
@@ -221,11 +221,11 @@ class InstallTest(unittest.TestCase):
     def test_a_second_install_with_nothing_to_change_writes_no_new_backup_and_leaves_config_toml_untouched(self):
         f = CodexFixture(self, config_toml=REAL_SHAPED)
         f.install()
-        backups = sorted(f.codex_home.glob("config.toml.orca-memory.*.bak"))
+        backups = sorted(f.codex_home.glob("config.toml.silex-memory.*.bak"))
         self.assertEqual(len(backups), 1)
         config_bytes = (f.codex_home / "config.toml").read_bytes()
         f.install()
-        self.assertEqual(sorted(f.codex_home.glob("config.toml.orca-memory.*.bak")), backups)
+        self.assertEqual(sorted(f.codex_home.glob("config.toml.silex-memory.*.bak")), backups)
         self.assertEqual((f.codex_home / "config.toml").read_bytes(), config_bytes)
 
     def test_codex_home_without_config_installs_cleanly_and_writes_no_backup(self):
@@ -413,8 +413,8 @@ class GuardTest(unittest.TestCase):
         for name in ("CODEX_HOME", "MEMSYNC_STATE"):
             for args in ([], ["--find-codex"]):
                 with self.subTest(name=name, args=args):
-                    env = {**os.environ, name: "/tmp/x", "ORCA_MEMORY_ALLOW_CODEX_HOME": "1", "ORCA_MEMORY_SKIP_GUARDS": "1"}
-                    proc = subprocess.run([sys.executable, str(ROOT / "bin" / "install_codex_hook.py"), *args], env=env, capture_output=True, text=True)
+                    env = {**os.environ, name: "/tmp/x", "SILEX_MEMORY_ALLOW_CODEX_HOME": "1", "SILEX_MEMORY_SKIP_GUARDS": "1"}
+                    proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "install_codex_hook.py"), *args], env=env, capture_output=True, text=True)
                     self.assertEqual(proc.returncode, 1)
                     self.assertEqual(proc.stdout, "")
                     self.assertIn(f"{name} is set", proc.stderr)
@@ -428,7 +428,7 @@ class GuardTest(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "MEMSYNC_STATE")}
         env.update(HOME=str(f.home), PATH=f"{fake_bin}:/usr/bin:/bin")
         before = f.files()
-        proc = subprocess.run([sys.executable, str(ROOT / "bin" / "install_codex_hook.py"), "--codex", CODEX], env=env, cwd=f.base, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "install_codex_hook.py"), "--codex", CODEX], env=env, cwd=f.base, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
         self.assertIn("uv tool dir failed (exit 2): uv: broken", proc.stderr)
@@ -489,7 +489,7 @@ class GuardTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 20)
         self.assertIsInstance(outcome.get("error"), installer.InstallError)
         self.assertIn("no answer within 10 s", str(outcome["error"]))
-        with open(f.hook_root / ".install.lock", "a") as lock:
+        with open(f.state / "codex-install.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with self.assertRaises(ProcessLookupError, msg="the stalled app-server outlived the failed install"):
             os.kill(int(pidfile.read_text()), 0)
@@ -532,7 +532,7 @@ class GuardTest(unittest.TestCase):
         self.assertLess(outcome["seconds"], deadline + cx.CLOSE_GRACE + 1.5, f"the flood held the request open for {outcome['seconds']:.1f} s")
         self.assertIsInstance(outcome.get("error"), (installer.InstallError, cx.AppServerError))
         self.assertIn("config/read: no answer within 0.5 s", str(outcome["error"]))
-        with open(f.hook_root / ".install.lock", "a") as lock:
+        with open(f.state / "codex-install.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with self.assertRaises(ProcessLookupError, msg="the flooding app-server outlived the failed install"):
             os.kill(int(pidfile.read_text()), 0)
@@ -576,7 +576,7 @@ class GuardTest(unittest.TestCase):
         f = CodexFixture(self)
         shim = self.bad_codex(f)
         env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "MEMSYNC_STATE")}
-        proc = subprocess.run([sys.executable, str(ROOT / "bin" / "install_codex_hook.py"), "--codex", str(shim), "--venv", str(f.venv)], env={**env, "HOME": str(f.home)}, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "install_codex_hook.py"), "--codex", str(shim), "--venv", str(f.venv)], env={**env, "HOME": str(f.home)}, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertNotIn("Traceback", proc.stderr)
         self.assertIn(str(shim), proc.stderr)
@@ -594,7 +594,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(installer.changed_keys(before, after, ()), ["mcp.b", "gone"])
 
     def test_find_codex_prints_a_path(self):
-        proc = subprocess.run([sys.executable, str(ROOT / "bin" / "install_codex_hook.py"), "--find-codex"], capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "install_codex_hook.py"), "--find-codex"], capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
         self.assertTrue(os.access(proc.stdout.strip(), os.X_OK))
 
@@ -616,7 +616,7 @@ class BlockWriterTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.agents = Path(self.tmp.name) / "AGENTS.md"
         self.agents.write_text("# Review rule\n\n<!-- dotfiles:codex-agents start -->\nold dotfiles text\n<!-- dotfiles:codex-agents end -->\n")
-        self.template = str(ROOT / "config" / "codex-block.md")
+        self.template = str(ROOT / "memsync" / "config" / "codex-block.md")
 
     def dotfiles_write(self, text):
         self.agents.write_text(text.replace("old dotfiles text", "new dotfiles text"))
@@ -626,9 +626,9 @@ class BlockWriterTest(unittest.TestCase):
             if name == "read":
                 self.dotfiles_write(self.agents.read_text())
 
-        INSTALL_BLOCK.main(self.template, str(self.agents), "/repo", checkpoint)
+        INSTALL_BLOCK.main(self.template, str(self.agents), "memsync", checkpoint)
         text = self.agents.read_text()
-        self.assertIn("<!-- orca-memory:begin -->", text)
+        self.assertIn("<!-- silex-memory:begin -->", text)
         self.assertIn("old dotfiles text", text)
         self.assertNotIn("new dotfiles text", text)
 
@@ -641,9 +641,9 @@ class BlockWriterTest(unittest.TestCase):
             if name == "written":
                 self.dotfiles_write(theirs["text"])
 
-        INSTALL_BLOCK.main(self.template, str(self.agents), "/repo", checkpoint)
+        INSTALL_BLOCK.main(self.template, str(self.agents), "memsync", checkpoint)
         text = self.agents.read_text()
-        self.assertNotIn("<!-- orca-memory:begin -->", text)
+        self.assertNotIn("<!-- silex-memory:begin -->", text)
         self.assertIn("new dotfiles text", text)
         self.assertIsNone(INSTALL_BLOCK.current_block(text))
 

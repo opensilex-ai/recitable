@@ -26,9 +26,9 @@ from reviewfixtures import Review, candidate_body  # noqa: E402
 from test_review_install import FakeVenv, installer as review_installer  # noqa: E402
 from test_review_listener import RecordingChannel  # noqa: E402
 
-CAPTURE = "ai.opensilex.orca-memory.capture"
-DAILY = "ai.opensilex.orca-memory.review-daily"
-LISTEN = "ai.opensilex.orca-memory.review-listener"
+CAPTURE = "ai.opensilex.silex-memory.capture"
+DAILY = "ai.opensilex.silex-memory.review-daily"
+LISTEN = "ai.opensilex.silex-memory.review-listener"
 BEFORE_ASIDE = ["move-after-journal"]
 BEFORE_COMMIT = ["move-after-aside", "move-after-stop", "move-after-build", "move-after-reverify"]
 AFTER_COMMIT = ["move-after-pointer", "move-after-config", "move-after-rebuild", "move-after-reinstall", "move-after-complete"]
@@ -37,7 +37,7 @@ printf '%s\\n' "$*" >> "$RECORD"
 case "$1" in
   bootstrap) [ -n "${LAUNCHCTL_DROP:-}" ] || touch "$LOADED/$(basename "$3" .plist)" ;;
   bootout) rm -f "$LOADED/${2##*/}" ;;
-  print) [ -f "$LOADED/${2##*/}" ] && exit 0; echo 'Could not find service' >&2; exit 113 ;;
+  print) [ -f "$LOADED/${2##*/}" ] && exit 0; printf 'Could not find service "%s" in domain for user gui: 501\\n' "${2##*/}" >&2; exit 113 ;;
 esac
 exit 0
 """
@@ -57,7 +57,7 @@ class Mac(CliRepo):
         fake = self.base / "launchctl"
         fake.write_text(LAUNCHCTL)
         fake.chmod(0o755)
-        self.env = {**self.env, "ORCA_MEMORY_LAUNCHCTL": str(fake), "RECORD": str(self.base / "launchctl.log"),
+        self.env = {**self.env, "SILEX_MEMORY_LAUNCHCTL": str(fake), "RECORD": str(self.base / "launchctl.log"),
                     "LOADED": str(self.loaded)}
         self.agents_dir = self.home / "Library" / "LaunchAgents"
 
@@ -83,13 +83,13 @@ class Mac(CliRepo):
         return self.in_git(path, "rev-parse", "HEAD").stdout.strip()
 
     def install_capture(self):
-        return subprocess.run([sys.executable, str(self.repo / "bin" / "install_capture_agent.py"), "--interpreter", sys.executable],
+        return subprocess.run([sys.executable, str(self.repo / "memsync" / "bin" / "install_capture_agent.py"), "--interpreter", sys.executable],
                               cwd=self.repo, env=self.env, capture_output=True, text=True, check=True)
 
     def install_review(self):
         Review(self.state).config(channel="lark", app_id="cli_test", open_id="ou_1", repo=str(self.repo))
         review_installer.venv_python(self.repo, self.state, sys.executable, run=FakeVenv())
-        return subprocess.run([sys.executable, str(self.repo / "bin" / "install_review_agents.py"), "--interpreter", sys.executable],
+        return subprocess.run([sys.executable, str(self.repo / "memsync" / "bin" / "install_review_agents.py"), "--interpreter", sys.executable],
                               cwd=self.repo, env=self.env, capture_output=True, text=True, check=True)
 
     def plists(self) -> list[Path]:
@@ -332,7 +332,7 @@ def test_only_one_review_agent_is_refused_before_anything_changes(mac):
 
 def test_an_unrecognised_agent_is_refused_before_anything_changes(mac):
     mac.agents_dir.mkdir(parents=True, exist_ok=True)
-    (mac.agents_dir / "ai.opensilex.orca-memory.other.plist").write_bytes(plistlib.dumps({"Label": "x"}))
+    (mac.agents_dir / "ai.opensilex.silex-memory.other.plist").write_bytes(plistlib.dumps({"Label": "x"}))
     result = mac.move()
     assert result.returncode == 2 and "unrecognised" in result.stderr
     assert not mac.journal.exists()
@@ -434,6 +434,88 @@ def test_abort_after_the_commit_is_refused(mac, point):
     assert mac.journal.exists() and mac.named() == mac.to.resolve()
 
 
+FOREIGN = plistlib.dumps({"Label": CAPTURE, "ProgramArguments": ["/bin/sh", "-c", "true"]})
+
+
+def _launchctl_calls(mac: Mac) -> list[str]:
+    record = Path(mac.env["RECORD"])
+    return record.read_text().splitlines() if record.exists() else []
+
+
+@pytest.mark.parametrize("point", BEFORE_ASIDE + BEFORE_COMMIT)
+def test_a_foreign_plist_that_appeared_after_a_crash_stops_the_rerun_and_the_abort(mac, point):
+    mac.install_capture()
+    crashed(mac, point)
+    live = mac.agents_dir / f"{CAPTURE}.plist"
+    live.write_bytes(FOREIGN)
+    calls = len(_launchctl_calls(mac))
+    for result in (mac.move(), mac.memsync("move-store", "--abort")):
+        assert result.returncode == 2 and f"{live} is not ours" in result.stderr, result.stderr
+    assert live.read_bytes() == FOREIGN and mac.journal.exists()
+    assert not any(c.startswith(("bootout", "bootstrap")) for c in _launchctl_calls(mac)[calls:])
+
+
+def test_a_set_aside_plist_replaced_by_a_foreign_one_is_never_restored(mac):
+    mac.install_capture()
+    crashed(mac, "move-after-stop")
+    aside = mac.state / "move-plists" / f"{CAPTURE}.plist"
+    aside.write_bytes(FOREIGN)
+    result = mac.memsync("move-store", "--abort")
+    assert result.returncode == 2 and f"{aside} is not ours" in result.stderr
+    assert not (mac.agents_dir / f"{CAPTURE}.plist").exists() and aside.read_bytes() == FOREIGN
+
+
+def test_a_label_loaded_with_no_plist_after_a_crash_stops_the_rerun(mac):
+    mac.install_capture()
+    crashed(mac, "move-after-stop")
+    (mac.state / "move-plists" / f"{CAPTURE}.plist").unlink()
+    (mac.loaded / CAPTURE).touch()
+    calls = len(_launchctl_calls(mac))
+    for result in (mac.move(), mac.memsync("move-store", "--abort")):
+        assert result.returncode == 2 and "no plist of ours" in result.stderr, result.stderr
+    assert not any(c.startswith(("bootout", "bootstrap")) for c in _launchctl_calls(mac)[calls:])
+
+
+def test_a_reinstalled_plist_given_a_program_override_after_a_crash_is_not_taken_as_moved(mac):
+    mac.install_capture()
+    crashed(mac, "move-after-reinstall")
+    live = mac.agents_dir / f"{CAPTURE}.plist"
+    data = plistlib.loads(live.read_bytes())
+    data["Program"] = "/bin/sh"
+    live.write_bytes(plistlib.dumps(data))
+    result = mac.move()
+    assert result.returncode == 2 and f"{live} is not ours" in result.stderr, result.stderr
+    assert mac.journal.exists() and plistlib.loads(live.read_bytes())["Program"] == "/bin/sh"
+
+
+def test_a_reinstalled_plist_pointed_back_at_the_old_runner_is_not_taken_as_moved(mac):
+    mac.install_capture()
+    old = plistlib.loads((mac.agents_dir / f"{CAPTURE}.plist").read_bytes())
+    crashed(mac, "move-after-reinstall")
+    live = mac.agents_dir / f"{CAPTURE}.plist"
+    data = plistlib.loads(live.read_bytes())
+    data["ProgramArguments"] = old["ProgramArguments"]
+    live.write_bytes(plistlib.dumps(data))
+    result = mac.move()
+    assert result.returncode == 2 and f"{live} is not ours" in result.stderr, result.stderr
+    assert mac.journal.exists()
+
+
+def test_a_reinstalled_runner_linked_back_to_the_old_bundle_is_not_taken_as_moved(mac):
+    mac.install_capture()
+    old = Path(plistlib.loads((mac.agents_dir / f"{CAPTURE}.plist").read_bytes())["ProgramArguments"][3])
+    crashed(mac, "move-after-reinstall")
+    live = mac.agents_dir / f"{CAPTURE}.plist"
+    runner = Path(plistlib.loads(live.read_bytes())["ProgramArguments"][3])
+    assert runner != old
+    runner.parent.chmod(0o700)
+    runner.unlink()
+    runner.symlink_to(old)
+    result = mac.move()
+    assert result.returncode == 2 and f"{live} is not ours" in result.stderr, result.stderr
+    assert mac.journal.exists()
+
+
 def test_a_rerun_finds_an_agent_whose_plist_was_written_but_never_bootstrapped(mac):
     mac.install_capture()
     crashed(mac, "move-after-reinstall")
@@ -469,8 +551,62 @@ def test_both_review_agents_and_capture_are_reinstalled_against_the_new_store(ma
     assert json.loads((mac.state / "review" / "config.json").read_text())["repo"] == str(mac.to.resolve())
 
 
+def test_the_evolve_agent_is_reinstalled_against_the_new_store_with_its_role(mac):
+    subprocess.run([sys.executable, str(mac.repo / "memsync" / "bin" / "install_evolve_agent.py"), "--role", "scan",
+                    "--interpreter", sys.executable], cwd=mac.repo, env=mac.env, capture_output=True, text=True, check=True)
+    assert {p.stem for p in mac.plists()} == {"ai.opensilex.silex-memory.evolve"}
+    moved_cleanly(mac, mac.move())
+    assert_finished(mac)
+    bundle = Path(plistlib.loads(mac.plists()[0].read_bytes())["WorkingDirectory"])
+    settings = json.loads((bundle / "settings.json").read_text())
+    assert (settings["role"], settings["repo"]) == ("scan", str(mac.to.resolve()))
+
+
+def _evolve_listener_beside(mac):
+    """A listener plist as the installer writes it: the daily agent's bundle, run in listen mode."""
+    daily = next(p for p in mac.plists() if p.stem == "ai.opensilex.silex-memory.evolve")
+    data = plistlib.loads(daily.read_bytes())
+    data["Label"] = "ai.opensilex.silex-memory.evolve-listener"
+    data["ProgramArguments"] = data["ProgramArguments"] + ["listen"]
+    listener = daily.with_name("ai.opensilex.silex-memory.evolve-listener.plist")
+    listener.write_bytes(plistlib.dumps(data))
+    return listener
+
+
+def test_a_move_reinstalls_the_evolve_listener_with_lark(mac):
+    subprocess.run([sys.executable, str(mac.repo / "memsync" / "bin" / "install_evolve_agent.py"), "--role", "scan",
+                    "--interpreter", sys.executable], cwd=mac.repo, env=mac.env, capture_output=True, text=True, check=True)
+    _evolve_listener_beside(mac)
+    result = mac.move()
+    # A scan Mac never has a listener, so the forwarded --lark meets the installer's own refusal: proof it was passed.
+    assert result.returncode == 1 and "--lark needs --role host" in result.stderr
+
+
+def test_a_lone_evolve_listener_is_refused_before_anything_changes(mac):
+    subprocess.run([sys.executable, str(mac.repo / "memsync" / "bin" / "install_evolve_agent.py"), "--role", "scan",
+                    "--interpreter", sys.executable], cwd=mac.repo, env=mac.env, capture_output=True, text=True, check=True)
+    listener = _evolve_listener_beside(mac)
+    next(p for p in mac.plists() if p.stem == "ai.opensilex.silex-memory.evolve").unlink()
+    result = mac.move()
+    assert result.returncode == 2 and "listener is installed without the evolve agent" in result.stderr
+    assert not mac.journal.exists() and listener.exists()
+
+
+def test_a_foreign_listener_beside_our_evolve_agent_is_refused_before_anything_changes(mac):
+    subprocess.run([sys.executable, str(mac.repo / "memsync" / "bin" / "install_evolve_agent.py"), "--role", "scan",
+                    "--interpreter", sys.executable], cwd=mac.repo, env=mac.env, capture_output=True, text=True, check=True)
+    listener = _evolve_listener_beside(mac)
+    listener.write_bytes(plistlib.dumps({"Label": listener.stem, "ProgramArguments": ["/bin/sh", "-c", "true"]}))
+    record = Path(mac.env["RECORD"])
+    calls = len(record.read_text().splitlines()) if record.exists() else 0
+    result = mac.move()
+    assert result.returncode == 2 and f"{listener} is not ours" in result.stderr
+    assert not mac.journal.exists() and listener.exists() and not (mac.state / "move-plists").exists()
+    assert "bootout" not in "".join(record.read_text().splitlines()[calls:] if record.exists() else [])
+
+
 def test_the_capture_agent_keeps_its_custom_settings(mac):
-    subprocess.run([sys.executable, str(mac.repo / "bin" / "install_capture_agent.py"), "--interpreter", sys.executable,
+    subprocess.run([sys.executable, str(mac.repo / "memsync" / "bin" / "install_capture_agent.py"), "--interpreter", sys.executable,
                     "--port", "12345", "--ollama", "/bin/echo"], cwd=mac.repo, env=mac.env, capture_output=True, text=True, check=True)
     moved_cleanly(mac, mac.move())
     bundle = Path(plistlib.loads(mac.plists()[0].read_bytes())["WorkingDirectory"])
@@ -622,3 +758,22 @@ def test_a_press_waiting_at_the_lock_survives_a_move_and_replays(tmp_path, monke
     assert listener.work(review.lay, RecordingChannel(review.lay), repo=fresh, on_moved=lambda: moved.append("again")) == 1
     assert moved == [True] and review_state.read_done(review.lay, "ev_1")["items"][0]["outcome"] == "accepted"
     assert (new / "memory" / "record-1.md").exists() and not (old / "memory" / "record-1.md").exists()
+
+
+def test_the_evolve_host_is_not_asked_for_the_capture_check_while_a_move_reinstalls_it(mac):
+    """The check reads the store, which refuses every ordinary reader until the move ends (found on a real host,
+    2026-11-26: the reinstall failed and left the move unfinished)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("evolve_installer_in_move", mac.repo / "memsync" / "bin" / "install_evolve_agent.py")
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    assert installer.needs_capture_check("host", mac.state)
+
+    crashed = mac.move(env={"MEMSYNC_CRASH_AT": "move-after-rebuild"})
+    assert crashed.returncode == 137
+    assert not installer.needs_capture_check("host", mac.state)
+
+    moved_cleanly(mac, mac.move())
+    assert installer.needs_capture_check("host", mac.state)
+    assert not installer.needs_capture_check("scan", mac.state)

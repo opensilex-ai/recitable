@@ -25,7 +25,7 @@ from dataclasses import replace
 from pathlib import Path
 
 STATE = Path("~/.memu/t5-review").expanduser()
-REAL_CONFIG = Path("~/.memu/orca/review/config.json").expanduser()
+REAL_CONFIG = Path("~/.memu/silex/review/config.json").expanduser()
 CHECKOUT = Path(__file__).resolve().parents[1]
 os.environ["MEMSYNC_STATE"] = str(STATE)
 sys.path[:0] = [str(CHECKOUT), str(CHECKOUT / "tests")]

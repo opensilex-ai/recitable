@@ -21,6 +21,8 @@ sys.path.insert(0, str(HERE))
 import common  # noqa: E402
 import judge  # noqa: E402
 import label  # noqa: E402
+import bedrock  # noqa: E402
+import typed_render  # noqa: E402
 
 MAX_TURN_CHARS = 8000
 BATCH_CHARS = 60000
@@ -56,7 +58,10 @@ def group_schema(ids: list[str]) -> dict:
 
 
 def candidate_block(entry: dict, turns: list[str] | None = None) -> str:
-    text = f'<candidate id="{entry["id"]}">\ndescription: {entry["description"]}\nbody: {entry["body"]}\n'
+    entry = typed_render.view(entry)
+    text = f'<candidate id="{entry["id"]}">\ndescription: {entry["description"]}\n'
+    if entry["body"] or "typed" not in entry.get("arms", []):
+        text += f'body: {entry["body"]}\n'
     for turn in turns or []:
         text += f"<user_turn>\n{turn[:MAX_TURN_CHARS]}\n</user_turn>\n"
     return text + "</candidate>"
@@ -86,7 +91,8 @@ def _items(data: Any) -> list[dict]:
     return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
-def prefill(c2: Path, prov: dict, runner: Callable[..., Any] | None = None) -> int:
+def prefill(c2: Path, prov: dict, runner: Callable[..., Any] | None = None, *,
+            transport: str = "codex") -> int:
     judge.require_pilot(c2, prov["code_identity"])
     out = c2 / "confirm-prefill.json"
     if out.exists() or (c2 / "confirm.json").exists():
@@ -98,8 +104,10 @@ def prefill(c2: Path, prov: dict, runner: Callable[..., Any] | None = None) -> i
     accepts = inputs["accepts"]
     if not accepts:
         raise common.C2Error("no-accepts")
-    runner = runner or judge.run_batch
-    codex_home = judge.prepare_codex_home(c2)
+    if transport not in ("codex", "bedrock"):
+        raise ValueError("prefill-transport")
+    runner = runner or (bedrock.run_batch if transport == "bedrock" else judge.run_batch)
+    codex_home = judge.prepare_codex_home(c2) if transport == "codex" else None
     run_dir = fresh_run_dir(c2)
     recall = inputs["recall"]
     recall_ids = [fact["id"] for fact in recall]
@@ -152,9 +160,11 @@ def prefill(c2: Path, prov: dict, runner: Callable[..., Any] | None = None) -> i
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="model answers for label.py confirm")
     parser.add_argument("--c2-root", type=Path, default=common.C2_ROOT)
+    parser.add_argument("--transport", choices=("bedrock", "codex"), default="codex")
     args = parser.parse_args(argv)
     found = common.preconditions(args.c2_root)
-    return prefill(args.c2_root, {"commit": found["commit"], "code_identity": found["code_identity"]})
+    return prefill(args.c2_root, {"commit": found["commit"], "code_identity": found["code_identity"]},
+                   transport=args.transport)
 
 
 if __name__ == "__main__":

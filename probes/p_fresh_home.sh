@@ -60,7 +60,7 @@ TOOL_D="$WORK/tools/tool-second"
 TOOL_E="$WORK/tools/tool-dirty"
 SENTINEL="$TOOL-sentinel.git"
 H1="$WORK/homes/one"
-STORE1="$H1/.orca-memory"
+STORE1="$H1/.silex-memory"
 BARE="$WORK/remotes/store.git"
 MOVE1="$WORK/stores/moved"
 MOVE2="$WORK/stores/cloned"
@@ -90,7 +90,7 @@ leg() {
 
 leg_env() {
   ENVV=(PATH="$BASE_PATH" HOME="$1" TMPDIR="$1/tmp" UV_CACHE_DIR="$CACHE" GIT_CONFIG_GLOBAL=/dev/null
-    GIT_CONFIG_NOSYSTEM=1 ORCA_MEMORY_BIN_DIR="$WORK/bin" LANG=en_US.UTF-8)
+    GIT_CONFIG_NOSYSTEM=1 SILEX_MEMORY_BIN_DIR="$WORK/bin" LANG=en_US.UTF-8)
   mkdir -p "$1/tmp"
 }
 
@@ -105,7 +105,7 @@ msetup() {
   local home=$1 tool=$2
   shift 2
   leg_env "$home"
-  env -i "${ENVV[@]}" /bin/bash "$tool/bin/setup-machine.sh" "$@" </dev/null
+  ( cd "$tool" && env -i "${ENVV[@]}" python3 -m memsync setup "$@" ) </dev/null
 }
 
 retrieve() {
@@ -144,7 +144,7 @@ PY
 }
 
 pointer_of() {
-  python3 - "$1/.memu/orca/store.json" <<'PY'
+  python3 - "$1/.memu/silex/store.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1], encoding="utf-8"))["path"])
 PY
@@ -155,7 +155,7 @@ rev_of() {
 import json, re, sys
 with open(sys.argv[1], encoding="utf-8") as handle:
     hits = json.load(handle).get("hits") or []
-pattern = re.compile(r"\[orca-memory memory/" + re.escape(sys.argv[2]) + r" @ ([^ \u00b7\]]+)")
+pattern = re.compile(r"\[silex-memory memory/" + re.escape(sys.argv[2]) + r" @ ([^ \u00b7\]]+)")
 for hit in hits:
     found = pattern.search(hit.get("description") or "")
     if found:
@@ -179,7 +179,7 @@ PY
 }
 
 patch_break6() {
-  python3 - "$1/bin/setup-machine.sh" <<'PY'
+  python3 - "$1/memsync/bin/setup-machine.sh" <<'PY'
 import sys
 path = sys.argv[1]
 text = open(path, encoding="utf-8").read()
@@ -220,7 +220,7 @@ PY
 make_copy() {
   local dir=$1 patch=${2:-}
   mkdir -p "$dir" || return 1
-  p_git -C "$REPO" archive HEAD .gitignore bin config memsync | tar -x -C "$dir" || return 1
+  p_git -C "$REPO" archive HEAD .gitignore memsync | tar -x -C "$dir" || return 1
   if [ -n "$patch" ]; then "$patch" "$dir" || return 1; fi
   p_git -C "$dir" init -q -b main || return 1
   p_git -C "$dir" add -A || return 1
@@ -268,7 +268,7 @@ leg3() {
   [ -f "$STORE1/memory/zeppelin-hangar.md" ] || { REASON="the record is not in the store"; return 1; }
   retrieve "$H1" "what is the zeppelin hangar code word" "$json" || { REASON="retrieve exited nonzero"; return 1; }
   cat "$json" >>"$LOG"
-  tag_hit "$json" "[orca-memory memory/zeppelin-hangar @ " "marmalade-lantern" \
+  tag_hit "$json" "[silex-memory memory/zeppelin-hangar @ " "marmalade-lantern" \
     || { REASON="retrieval returned no hit with the record's tag and text"; return 1; }
   return 0
 }
@@ -312,7 +312,7 @@ leg6() {
   [ "$rc" = 0 ] || { REASON="setup exited $rc"; return 1; }
   retrieve "$H2" "what is the zeppelin hangar code word" "$json" || { REASON="retrieve exited nonzero"; return 1; }
   cat "$json" >>"$LOG"
-  tag_hit "$json" "[orca-memory memory/zeppelin-hangar @ " \
+  tag_hit "$json" "[silex-memory memory/zeppelin-hangar @ " \
     || { REASON="retrieval returned no hit with the shared record's tag"; return 1; }
   return 0
 }
@@ -320,26 +320,26 @@ leg6() {
 leg7() {
   local rc=0 head gen
   head=$(p_git -C "$STORE1" rev-parse HEAD)
-  gen=$(readlink "$H1/.memu/orca/current")
+  gen=$(readlink "$H1/.memu/silex/current")
   note "second setup on $H1"
   msetup "$H1" "$TOOL" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="the second setup exited $rc"; return 1; }
   [ "$(p_git -C "$STORE1" rev-parse HEAD)" = "$head" ] || { REASON="the store's HEAD changed"; return 1; }
-  [ "$(readlink "$H1/.memu/orca/current")" = "$gen" ] || { REASON="the index generation changed"; return 1; }
+  [ "$(readlink "$H1/.memu/silex/current")" = "$gen" ] || { REASON="the index generation changed"; return 1; }
   return 0
 }
 
 leg8() {
-  local H3="$WORK/homes/three" rc=0 manifest="$WORK/homes/three/.memu/orca/current/manifest.json" ptr
+  local H3="$WORK/homes/three" rc=0 manifest="$WORK/homes/three/.memu/silex/current/manifest.json" ptr
   mkdir -p "$H3"
   note "setup on $H3 from a tool copy that holds memory/x.md"
   msetup "$H3" "$TOOL_B" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="setup exited $rc"; return 1; }
-  [ -d "$H3/.orca-memory/.git" ] || { REASON="no store at $H3/.orca-memory"; return 1; }
+  [ -d "$H3/.silex-memory/.git" ] || { REASON="no store at $H3/.silex-memory"; return 1; }
   grep -q 'this checkout holds records but they will not be used' "$LOG" \
     || { REASON="setup printed no notice about the checkout's records"; return 1; }
-  ptr=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["path"])' "$H3/.memu/orca/store.json")
-  [ "$ptr" = "$H3/.orca-memory" ] || { REASON="the pointer names $ptr"; return 1; }
+  ptr=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["path"])' "$H3/.memu/silex/store.json")
+  [ "$ptr" = "$H3/.silex-memory" ] || { REASON="the pointer names $ptr"; return 1; }
   in_index "$manifest" memory x && { REASON="memory/x is in the index"; return 1; }
   return 0
 }
@@ -350,23 +350,23 @@ leg9() {
   note "setup --store $TOOL_C on $H4"
   msetup "$H4" "$TOOL_C" --store "$TOOL_C" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="the first setup exited $rc"; return 1; }
-  gen_before=$(readlink "$H4/.memu/orca/current")
-  rm -f "$H4/.memu/orca/store.json"
+  gen_before=$(readlink "$H4/.memu/silex/current")
+  rm -f "$H4/.memu/silex/store.json"
   note "setup again on $H4 with no pointer"
   msetup "$H4" "$TOOL_C" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="the second setup exited $rc"; return 1; }
   grep -q 'keeping the records in this checkout' "$LOG" || { REASON="setup did not adopt the checkout"; return 1; }
-  gen_after=$(readlink "$H4/.memu/orca/current")
+  gen_after=$(readlink "$H4/.memu/silex/current")
   [ "$gen_after" = "$gen_before" ] || { REASON="a new index generation was built ($gen_before -> $gen_after)"; return 1; }
   retrieve "$H4" "what is the landmark for the legacy checkout" "$json" || { REASON="retrieve exited nonzero"; return 1; }
   cat "$json" >>"$LOG"
-  tag_hit "$json" "[orca-memory memory/legacy-landmark @ " "brass compass" \
+  tag_hit "$json" "[silex-memory memory/legacy-landmark @ " "brass compass" \
     || { REASON="retrieval returned no hit with the adopted record's tag"; return 1; }
   return 0
 }
 
 leg10() {
-  local ptr="$H1/.memu/orca/store.json" aside="$H1/.memu/orca/store.json.aside" s=0 r=0
+  local ptr="$H1/.memu/silex/store.json" aside="$H1/.memu/silex/store.json.aside" s=0 r=0
   mv "$ptr" "$aside" || { REASON="cannot move the pointer aside"; return 1; }
   note "status and remember with no pointer in $H1"
   msync "$H1" "$TOOL" status >>"$LOG" 2>&1 || s=$?
@@ -375,14 +375,14 @@ leg10() {
         --source "fresh-home probe" >>"$LOG" 2>&1 || r=$?
   mv "$aside" "$ptr" || { REASON="cannot restore the pointer"; return 1; }
   [ "$s" = 1 ] || { REASON="status exited $s, not 1"; return 1; }
-  grep -q 'run: python3 -m memsync init' "$LOG" || { REASON="status printed no init remedy"; return 1; }
+  grep -Eq 'run: cd .+ && .+-m memsync init' "$LOG" || { REASON="status printed no init remedy"; return 1; }
   grep -Eq '^store: +FAIL ' "$LOG" || { REASON="status printed no store FAIL line"; return 1; }
   [ "$r" = 8 ] || { REASON="remember exited $r, not 8"; return 1; }
   return 0
 }
 
 leg11() {
-  local sentinel="$REAL_HOME/.orca-probe-sentinel-$$" out rc=0
+  local sentinel="$REAL_HOME/.silex-probe-sentinel-$$" out rc=0
   out=$(touch "$sentinel" 2>&1) || rc=$?
   printf 'touch %s: exit %s, %s\n' "$sentinel" "$rc" "$out" >>"$LOG"
   [ "$rc" -ne 0 ] || { REASON="a write under the real home succeeded"; return 1; }
@@ -403,7 +403,7 @@ leg12() {
   [ "$rc" = 0 ] || { REASON="move-store exited $rc (the pointer was not rewritten)"; return 1; }
   ptr=$(pointer_of "$home") || { REASON="cannot read the pointer"; return 1; }
   [ "$ptr" = "$target" ] || { REASON="the pointer names $ptr"; return 1; }
-  [ ! -e "$home/.memu/orca/move.json" ] || { REASON="the move journal is still present"; return 1; }
+  [ ! -e "$home/.memu/silex/move.json" ] || { REASON="the move journal is still present"; return 1; }
   rc=0
   msync "$home" "$TOOL_C" status >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="status exited $rc after the move"; return 1; }
@@ -437,7 +437,7 @@ leg13() {
   [ "$rc" = 0 ] || { REASON="rebuild exited $rc"; return 1; }
   retrieve "$home" "where is the zygote beacon" "$json" || { REASON="retrieve exited nonzero"; return 1; }
   cat "$json" >>"$LOG"
-  tag_hit "$json" "[orca-memory memory/zygote-beacon @ " "amber" \
+  tag_hit "$json" "[silex-memory memory/zygote-beacon @ " "amber" \
     || { REASON="retrieval returned no hit with the new record's tag"; return 1; }
   rev=$(rev_of "$json" zygote-beacon) || { REASON="cannot read the new record's revision from its tag"; return 1; }
   p_git -C "$target" cat-file -e "$rev^{commit}" >>"$LOG" 2>&1 \
@@ -448,7 +448,7 @@ leg13() {
   retrieve "$home" "what is the landmark for the legacy checkout" "$legacy" \
     || { REASON="legacy retrieve exited nonzero"; return 1; }
   cat "$legacy" >>"$LOG"
-  tag_hit "$legacy" "[orca-memory memory/legacy-landmark @ " "brass compass" \
+  tag_hit "$legacy" "[silex-memory memory/legacy-landmark @ " "brass compass" \
     || { REASON="retrieval returned no hit with the legacy record's tag"; return 1; }
   rev=$(rev_of "$legacy" legacy-landmark) || { REASON="cannot read the legacy record's revision from its tag"; return 1; }
   p_git -C "$target" cat-file -e "$rev^{commit}" >>"$LOG" 2>&1 \
@@ -472,7 +472,7 @@ leg14() {
   note "setup --store $tool on $home"
   msetup "$home" "$tool" --store "$tool" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="the first setup exited $rc"; return 1; }
-  rm -f "$home/.memu/orca/store.json"
+  rm -f "$home/.memu/silex/store.json"
   msetup "$home" "$tool" >>"$LOG" 2>&1 || rc=$?
   [ "$rc" = 0 ] || { REASON="the adopting setup exited $rc"; return 1; }
   grep -q 'keeping the records in this checkout' "$LOG" || { REASON="setup did not adopt the second copy"; return 1; }
@@ -484,7 +484,7 @@ leg14() {
   retrieve "$home" "what is the landmark for the legacy checkout" "$json" \
     || { REASON="retrieve exited nonzero"; return 1; }
   cat "$json" >>"$LOG"
-  tag_hit "$json" "[orca-memory memory/legacy-landmark @ " "brass compass" \
+  tag_hit "$json" "[silex-memory memory/legacy-landmark @ " "brass compass" \
     || { REASON="retrieval returned no hit with the legacy record's tag"; return 1; }
   return 0
 }
@@ -500,7 +500,7 @@ leg15() {
   [ "$rc" = 2 ] || { REASON="move-store exited $rc, not 2"; return 1; }
   grep -q 'uncommitted record changes' "$LOG" || { REASON="the refusal does not name uncommitted record changes"; return 1; }
   [ "$(pointer_of "$home")" = "$tool" ] || { REASON="the pointer changed"; return 1; }
-  [ ! -e "$home/.memu/orca/move.json" ] || { REASON="the move journal was written"; return 1; }
+  [ ! -e "$home/.memu/silex/move.json" ] || { REASON="the move journal was written"; return 1; }
   [ ! -e "$target" ] || { REASON="the target exists"; return 1; }
   [ "$(p_git -C "$tool" rev-parse HEAD)" = "$DIRTY_HEAD" ] || { REASON="the source HEAD changed"; return 1; }
   return 0
@@ -561,7 +561,7 @@ DIRTY_HEAD=$(p_git -C "$TOOL_E" rev-parse HEAD)
 mkdir -p "$H1" || die "cannot create $H1"
 
 leg 1 "setup on an empty home exits 0 and prints done after status" leg1
-leg 2 "~/.orca-memory is on main with no remote and the tool copy holds no records" leg2
+leg 2 "~/.silex-memory is on main with no remote and the tool copy holds no records" leg2
 leg 3 "remember writes into the store only, the tool copy stays clean, retrieval returns the tag" leg3
 leg 4 "publish --yes with no remote exits 4 and keeps the commit" leg4
 leg 5 "init --remote then publish puts the record in the bare remote, the tool copy and sentinel unchanged" leg5

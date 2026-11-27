@@ -31,7 +31,7 @@ def scripted(answers):
 
 
 def c2_dir(tmp_path: Path) -> Path:
-    c2 = tmp_path / "orca-c2"
+    c2 = tmp_path / "silex-c2"
     shutil.copytree(FIXTURE, c2 / "frozen")
     return c2
 

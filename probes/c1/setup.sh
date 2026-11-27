@@ -23,7 +23,7 @@ NONCE=$1
 [[ "$NONCE" =~ ^[a-z0-9]{4,16}$ ]] || die "nonce must match [a-z0-9]{4,16}"
 
 REPO=${C1_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
-ROOT=${C1_ROOT:-"$HOME/.memu/orca-c1"}
+ROOT=${C1_ROOT:-"$HOME/.memu/silex-c1"}
 RUN="$ROOT/run-$NONCE"
 CONFIG="$ROOT/claude-config"
 SHIM_REAL=${C1_MEMU_CLAUDE_CODE:-$HOME/.local/bin/memu-claude-code}
@@ -86,7 +86,7 @@ if [ "$FAKE" != "1" ] || [ "${C1_SKIP_CLAUDE_EXEC:-0}" != "1" ]; then
 fi
 
 cp -R "$REPO/memsync" "$RUN/records/"
-cp "$REPO/config/memu_schema.json" "$RUN/records/config/"
+cp "$REPO/memsync/config/memu_schema.json" "$RUN/records/config/"
 find "$RUN/records" -name __pycache__ -prune -exec rm -rf {} +
 
 # The 100 records: 36 task records and 64 distractors, all nonce-substituted.
@@ -106,7 +106,7 @@ records = json.loads(Path(tasks_path).read_text(encoding="utf-8"))["records"]
 records += json.loads(Path(distractors_path).read_text(encoding="utf-8"))["records"]
 out.mkdir(parents=True, exist_ok=True)
 for record in records:
-    name = f"orca-probe-c1-{nonce}-{record['key']}"
+    name = f"silex-probe-c1-{nonce}-{record['key']}"
     description = fill(record["description"])
     body = fill(record["body"])
     source = f"c1-probe-{nonce}"
@@ -179,7 +179,7 @@ if len(manifest.get("records") or []) != 100:
     raise SystemExit(f"manifest has {len(manifest.get('records') or [])} records, not 100")
 tasks = json.loads(Path(tasks_path).read_text(encoding="utf-8"))
 for record in tasks["records"]:
-    name = f"orca-probe-c1-{nonce}-{record['key']}"
+    name = f"silex-probe-c1-{nonce}-{record['key']}"
     query = record["body"].replace("{nonce}", nonce)
     proc = subprocess.run([shim, "retrieve", query], capture_output=True, text=True, timeout=120,
                           env={**os.environ, "C1_CELL": f"smoke-{record['key']}"})
@@ -205,7 +205,7 @@ sed -e "s|@REPO@|$RUN/records|g" -e "s|memu-claude-code retrieve|$RUN/bin/memu-c
 sed -e "s|@REPO@|$RUN/records|g" -e "s|memu-claude-code retrieve|$RUN/bin/memu-claude-code retrieve|g" \
   "$REPO/probes/c1/instructions-H.md" > "$RUN/instructions-H.md"
 sed "s|memu-claude-code retrieve|$RUN/bin/memu-claude-code retrieve|g" \
-  "$REPO/config/claude-block.md" > "$RUN/block.md"
+  "$REPO/memsync/config/claude-block.md" > "$RUN/block.md"
 cp "$REPO/probes/c1/push_hook.py" "$RUN/push_hook.py"
 chmod 600 "$RUN/instructions-S.md" "$RUN/instructions-H.md" "$RUN/block.md" "$RUN/push_hook.py"
 

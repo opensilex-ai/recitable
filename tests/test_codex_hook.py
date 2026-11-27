@@ -105,7 +105,7 @@ class Harness:
             other = self.root / "other-tree" / link_name
             other.mkdir(parents=True)
             (self.home / ".memu").symlink_to(other)
-        self.state = self.home / ".memu" / "orca"
+        self.state = self.home / ".memu" / "silex"
         self.state.mkdir(parents=True, exist_ok=True)
         self.hookroot = self.home / ".memu" / "codex-hook"
         self.control = self.root / "control"
@@ -193,7 +193,7 @@ class Harness:
 
     def start(self, event=None, raw=None, extra_env=None, preexec_fn=None):
         stdin = raw if raw is not None else json.dumps(event if event is not None else self.event()).encode("utf-8")
-        proc = subprocess.Popen(self.argv("orca-memory-hook=1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env(extra_env), preexec_fn=preexec_fn)
+        proc = subprocess.Popen(self.argv("silex-memory-hook=1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env(extra_env), preexec_fn=preexec_fn)
         proc.started = time.monotonic()
         proc.stdin.write(stdin)
         proc.stdin.close()
@@ -220,12 +220,12 @@ class Harness:
         self.test.assertLessEqual(len(result.context or ""), self.settings["prompt_budget"] + hook.warning_allowance())
 
     def self_check(self, gen, timeout=60):
-        proc = subprocess.run(self.argv("orca-memory-self-check", str(gen)), capture_output=True, env=self.env(), timeout=timeout)
+        proc = subprocess.run(self.argv("silex-memory-self-check", str(gen)), capture_output=True, env=self.env(), timeout=timeout)
         self.test.assertFalse(self.shim_log.exists())
         return proc.returncode, json.loads(proc.stdout.decode("utf-8")) if proc.stdout else None, proc.stderr
 
     def digest_check(self):
-        return subprocess.run(self.argv("orca-memory-digest-check"), capture_output=True, text=True, env=self.env())
+        return subprocess.run(self.argv("silex-memory-digest-check"), capture_output=True, text=True, env=self.env())
 
     def session_files(self, session="session-1"):
         import hashlib
@@ -382,7 +382,7 @@ class DeliveryTest(unittest.TestCase):
             self.h.set_hits([broken])
             result = self.h.run()
             self.h.assert_only_warning(result, "hook-error")
-            self.assertIn(b"orca-memory hook error: TypeError", result.stderr)
+            self.assertIn(b"silex-memory hook error: TypeError", result.stderr)
 
     def test_esc_dense_hits_are_counted_after_escaping(self):
         big, small = hit("big", ESC * 2000), hit("small", ESC * 500)
@@ -811,7 +811,7 @@ class SelfCheckTest(unittest.TestCase):
         for name, edit in (
             ("memu.env", lambda t: t + "\n"),
             ("settings.json", lambda t: t.replace("6000", "6001")),
-            ("codex_prompt_hook.py", lambda t: t.replace("orca-memory retrieval results.", "orca-memory retrieval results,")),
+            ("codex_prompt_hook.py", lambda t: t.replace("silex-memory retrieval results.", "silex-memory retrieval results,")),
         ):
             with self.subTest(name):
                 h = Harness(self)
@@ -1236,7 +1236,7 @@ class RealMemuTest(unittest.TestCase):
         self.assertEqual(result.warnings, [])
         hits = result.payload["hits"]
         self.assertEqual([x["text"] for x in hits], ["我最喜欢的水果是柿子，不是无花果。"])
-        self.assertIn("[orca-memory memory/fruit @ uncommitted · source: test]", hits[0]["description"])
+        self.assertIn("[silex-memory memory/fruit @ uncommitted · source: test]", hits[0]["description"])
         self.assertEqual((self.gen / "memu.sqlite3").read_bytes(), before)
         self.assertEqual(sorted(p.name for p in self.gen.iterdir()), listing)
         self.assertTrue((self.h.home / ".memu" / "memory" / "fruit.md").exists())

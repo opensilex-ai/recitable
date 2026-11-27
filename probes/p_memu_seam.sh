@@ -14,7 +14,7 @@ fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 
 SITE=$("$VENV/bin/python" -I -c 'import sysconfig;print(sysconfig.get_paths()["purelib"])')
-check "offline .pth installed in memU's environment" 'cmp -s "$REPO/config/memu_offline.pth" "$SITE/memu_offline.pth"'
+check "offline .pth installed in memU's environment" 'cmp -s "$REPO/memsync/config/memu_offline.pth" "$SITE/memu_offline.pth"'
 
 mkdir -p "$T/home"
 BASE_ENV=(PATH=/usr/bin:/bin HOME="$T/home" MEMU_DB="$T/db/memu.sqlite3" MEMU_MEMORY_MODE=local
@@ -31,14 +31,14 @@ proxied() { env -i "${BASE_ENV[@]}" "${PROXY_ENV[@]}" "$@"; }
 
 cat > "$T/payload.json" <<'EOF'
 {"recall_files": [
-  {"name": "fruit", "track": "memory", "description": "Favourite fruit [orca-memory memory/fruit @ abc1234 · source: probe]", "content": "Persimmon is the favourite fruit.\nIt ripens in autumn."},
-  {"name": "fleet", "track": "skill", "description": "How to run the fleet [orca-memory skill/fleet @ abc1234 · source: probe]", "content": "# Steps\n1. Plan"}
+  {"name": "fruit", "track": "memory", "description": "Favourite fruit [silex-memory memory/fruit @ abc1234 · source: probe]", "content": "Persimmon is the favourite fruit.\nIt ripens in autumn."},
+  {"name": "fleet", "track": "skill", "description": "How to run the fleet [silex-memory skill/fleet @ abc1234 · source: probe]", "content": "# Steps\n1. Plan"}
 ]}
 EOF
 check "(a) memu commit accepts the payload" 'proxied "$BIN/memu" commit "$T/payload.json" > "$T/commit.out" 2>&1'
 proxied "$BIN/memu-claude-code" retrieve "what fruit do I like" > "$T/retrieve.json" 2> "$T/retrieve.err"
 check "(a) host retrieve returns the record with its tagged description" \
-  'python3 -c "import json,sys;h=json.load(open(sys.argv[1]))[\"hits\"];sys.exit(0 if any(\"[orca-memory memory/fruit @ abc1234\" in x.get(\"description\",\"\") for x in h) else 1)" "$T/retrieve.json"'
+  'python3 -c "import json,sys;h=json.load(open(sys.argv[1]))[\"hits\"];sys.exit(0 if any(\"[silex-memory memory/fruit @ abc1234\" in x.get(\"description\",\"\") for x in h) else 1)" "$T/retrieve.json"'
 
 python3 - "$T/db/memu.sqlite3" "$T/schema.json" <<'EOF'
 import json, sqlite3, sys
@@ -57,15 +57,15 @@ for spec in schema.values():
 segments = db.execute("select s.text from memu_recall_file_segments s join memu_recall_files f on f.id = s.recall_file_id where f.name = 'fruit' order by s.text").fetchall()
 assert [s[0] for s in segments] == ["It ripens in autumn.", "Persimmon is the favourite fruit."], segments
 skill = db.execute("select s.text from memu_recall_file_segments s join memu_recall_files f on f.id = s.recall_file_id where f.name = 'fleet'").fetchall()
-assert [s[0] for s in skill] == ["name: fleet\ndescription: How to run the fleet [orca-memory skill/fleet @ abc1234 · source: probe]"], skill
+assert [s[0] for s in skill] == ["name: fleet\ndescription: How to run the fleet [silex-memory skill/fleet @ abc1234 · source: probe]"], skill
 mode = db.execute("pragma journal_mode").fetchone()[0]
 schema["observed_journal_mode"] = mode
 json.dump(schema, open(sys.argv[2], "w"), indent=2)
 print(json.dumps(schema))
 EOF
 check "(b) schema has the expected tables, columns and segments" '[ -s "$T/schema.json" ]'
-if [ -s "$T/schema.json" ] && ! cmp -s "$T/schema.json" "$REPO/config/memu_schema.json"; then
-  cp "$T/schema.json" "$REPO/config/memu_schema.json"; echo "wrote config/memu_schema.json"
+if [ -s "$T/schema.json" ] && ! cmp -s "$T/schema.json" "$REPO/memsync/config/memu_schema.json"; then
+  cp "$T/schema.json" "$REPO/memsync/config/memu_schema.json"; echo "wrote memsync/config/memu_schema.json"
 fi
 
 proxied "$BIN/memu-claude-code" install-instruction --print --skills-dir "$T/home/.claude/skills" > "$T/print.out" 2> "$T/print.err"

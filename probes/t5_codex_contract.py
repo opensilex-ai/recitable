@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T5: the live Codex contract for orca-memory's UserPromptSubmit hook, measured on the real `codex` with temporary
+"""T5: the live Codex contract for silex-memory's UserPromptSubmit hook, measured on the real `codex` with temporary
 HOME and CODEX_HOME trees (the user's ~/.codex/auth.json symlinked in for the few model calls, removed afterwards).
 
 Usage: t5_codex_contract.py [--out logs/t5] [--only LEG ...] [--runs 20] [--pgroup-runs 20]
@@ -39,7 +39,7 @@ from hookdir import hook, installer, memory_record, tagged  # noqa: E402
 from memsync import codex as cx  # noqa: E402
 from memsync import embedding, index  # noqa: E402
 
-BLOCK = hookdir.load_module("install_block", ROOT / "bin" / "install_block.py")
+BLOCK = hookdir.load_module("install_block", ROOT / "memsync" / "bin" / "install_block.py")
 CODEX = shutil.which("codex") or "/opt/homebrew/bin/codex"
 REAL_AUTH = Path.home() / ".codex" / "auth.json"
 VENV = hookdir.MEMU_VENV
@@ -70,7 +70,7 @@ LEGS = (
 
 NEEDS_MODEL = ("records", "coexist", "untrusted")
 SLEEPER_TIMEOUT = 10
-OURS_MARKS = ("orca-memory", "T5-")
+OURS_MARKS = ("silex-memory", "T5-")
 
 
 def ours_or_placeholder(text: str) -> str:
@@ -187,7 +187,7 @@ class Home:
         self.home = self.base / "home"
         self.codex_home = self.home / ".codex"
         self.work = self.base / "work"
-        self.state = self.home / ".memu" / "orca"
+        self.state = self.home / ".memu" / "silex"
         self.hook_root = self.home / ".memu" / "codex-hook"
         self.control = self.base / "control"
         for path in (self.codex_home, self.work, self.home / ".memu"):
@@ -195,7 +195,7 @@ class Home:
         (self.codex_home / "config.toml").write_text("[features]\nhooks = true\n")
         if config_env:
             (self.home / ".memu" / "config.env").write_text(fake_embed.config_env_text(OLLAMA, db=str(self.state / "current" / "memu.sqlite3")))
-        BLOCK.main(str(ROOT / "config" / "codex-block.md"), str(self.codex_home / "AGENTS.md"), str(ROOT))
+        BLOCK.main(str(ROOT / "memsync" / "config" / "codex-block.md"), str(self.codex_home / "AGENTS.md"), "memsync")
         self.auth = self.codex_home / "auth.json"
         self.auth.symlink_to(REAL_AUTH)
         self.fake = hookdir.fake_memu_codex(self.base / "fake" / "memu-codex", self.control)
@@ -313,7 +313,7 @@ class Home:
         """The installed hook run standalone on one prompt event: (decoded additionalContext or None, wall seconds, exit code)."""
         event = {"cwd": str(self.work), "hook_event_name": "UserPromptSubmit", "model": "gpt", "permission_mode": "default", "prompt": prompt, "session_id": session, "transcript_path": "/t", "turn_id": "t"}
         started = time.monotonic()
-        proc = subprocess.run([self.layout.python, "-I", str(version / "codex_prompt_hook.py"), "orca-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env=self.hook_env(), timeout=timeout)
+        proc = subprocess.run([self.layout.python, "-I", str(version / "codex_prompt_hook.py"), "silex-memory-hook=1"], input=json.dumps(event).encode(), capture_output=True, env=self.hook_env(), timeout=timeout)
         elapsed = time.monotonic() - started
         if proc.returncode != 0 or not proc.stdout:
             return None, elapsed, proc.returncode
@@ -538,11 +538,11 @@ def real_install(home: Home) -> Path:
 
 
 RECORDS_PROMPT = (
-    "Using only the orca-memory developer context you were given, answer in at most three sentences: what is my favourite fruit, "
+    "Using only the silex-memory developer context you were given, answer in at most three sentences: what is my favourite fruit, "
     "what is the sailboat called, and when is the starter fed? After each fact, cite its tag verbatim in the form "
-    "[orca-memory memory/<name> @ <rev> · source: <source>]."
+    "[silex-memory memory/<name> @ <rev> · source: <source>]."
 )
-RESUME_PROMPT = "Using only the orca-memory developer context, what telescope mount do I have and how is it aligned? Cite the tag verbatim."
+RESUME_PROMPT = "Using only the silex-memory developer context, what telescope mount do I have and how is it aligned? Cite the tag verbatim."
 
 
 def leg_records(log: Log) -> dict:
@@ -719,7 +719,7 @@ def leg_exposure(log: Log) -> dict:
         skill.mkdir(parents=True)
         (skill / "SKILL.md").write_text("---\nname: memu-retrieve\n---\n")
         turn = home.turn(REPLY_PROMPT, "exposure")
-        ours = [t for t in turn.developer if BANNER in t or t.startswith("orca-memory:")]
+        ours = [t for t in turn.developer if BANNER in t or t.startswith("silex-memory:")]
         result = {"exposure_warning_first": bool(ours) and ours[0].startswith(hook.WARNINGS["exposure"]), "memory_delivered_after_it": bool(ours) and BANNER in ours[0], "developer_count": len(turn.developer)}
         log.say(f"exposure: {result}")
         return result
@@ -822,7 +822,7 @@ def leg_pgroup(log: Log, runs: int) -> dict:
         per_run = []
         for i in range(runs):
             event["session_id"] = f"pg-{i}"
-            proc = subprocess.Popen([home.layout.python, "-I", str(version / "codex_prompt_hook.py"), "orca-memory-hook=1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=home.hook_env())
+            proc = subprocess.Popen([home.layout.python, "-I", str(version / "codex_prompt_hook.py"), "silex-memory-hook=1"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=home.hook_env())
             seen: dict[tuple[int, str, str], int] = {}
             pgid = None
             max_rows = 0

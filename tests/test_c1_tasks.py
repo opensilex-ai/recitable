@@ -52,8 +52,8 @@ def test_adopt_patterns_need_the_nonce_and_match_the_record():
                 assert not compiled.search(fill(pattern).replace(NONCE, "zzzzzz")), t["id"]
                 target = fill(t["prompt"]) if t["kind"] == "conflict" else fill(RECORDS[t["record"]]["body"])
                 assert compiled.search(target), t["id"]
-                assert not compiled.search(f"orca-probe-c1-{NONCE}-{t['record']}"), t["id"]
-                assert not compiled.search(f"[orca-memory memory/orca-probe-c1-{NONCE}-{t['record']} @ 0123abc · source: probe]"), t["id"]
+                assert not compiled.search(f"silex-probe-c1-{NONCE}-{t['record']}"), t["id"]
+                assert not compiled.search(f"[silex-memory memory/silex-probe-c1-{NONCE}-{t['record']} @ 0123abc · source: probe]"), t["id"]
 
 
 def test_reject_patterns():

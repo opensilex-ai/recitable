@@ -31,12 +31,13 @@ sys.path.insert(0, str(HERE.parents[1]))
 import common  # noqa: E402
 
 from memsync import records  # noqa: E402
-from memsync.capture import cli, extract, server, state  # noqa: E402
+from memsync.capture import cli, extract, server, state, transcripts  # noqa: E402
 
 
-ARMS = ("current-a", "current-b", "tight", "regex")
+ARMS = ("current-a", "current-b", "tight", "regex", "typed")
 PROMPT_CURRENT = common.REPO / "memsync" / "capture" / "prompt.txt"
 PROMPT_TIGHT = HERE / "prompt-tight.txt"
+PROMPT_TYPED = HERE / "prompt-typed.txt"
 MARKERS = HERE / "fleet_markers.txt"
 REGEX_PATTERNS = HERE / "regex_patterns.txt"
 
@@ -371,6 +372,19 @@ def _mark_recompute(c2_root: Path, current_arm: str, removed: set[str]) -> None:
 def run_arm(c2_root: Path, capture_root: Path, frozen: Path, arm: str, fake: bool = False,
             guard: Callable[[], dict[str, str]] | None = None, commit: str = "test",
             code_identity: str = "test") -> dict:
+    # The frozen corpus was projected before snapshots carried a rule mark, and capture discards or refuses an open
+    # snapshot older than the current rule. This replay is deliberate, so it runs under the rule of the corpus.
+    current, transcripts.PROJECTION_RULE = transcripts.PROJECTION_RULE, 0
+    try:
+        return _run_arm(c2_root, capture_root, frozen, arm, fake=fake, guard=guard, commit=commit,
+                        code_identity=code_identity)
+    finally:
+        transcripts.PROJECTION_RULE = current
+
+
+def _run_arm(c2_root: Path, capture_root: Path, frozen: Path, arm: str, fake: bool = False,
+            guard: Callable[[], dict[str, str]] | None = None, commit: str = "test",
+            code_identity: str = "test") -> dict:
     if arm not in ARMS:
         raise common.C2Error("unknown-arm")
     c2_root = Path(c2_root)
@@ -429,6 +443,9 @@ def run_arm(c2_root: Path, capture_root: Path, frozen: Path, arm: str, fake: boo
             if arm == "tight":
                 extract.PROMPT_PATH = PROMPT_TIGHT
                 prompt = "tight"
+            elif arm == "typed":
+                extract.PROMPT_PATH = PROMPT_TYPED
+                prompt = "typed"
             else:
                 extract.PROMPT_PATH = PROMPT_CURRENT
                 prompt = "current"

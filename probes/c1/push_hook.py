@@ -2,7 +2,7 @@
 """The C1 H-condition UserPromptSubmit hook.
 
 It reads Claude's hook JSON, retrieves with the probe shim on the raw prompt, logs
-the cell, and returns the orca block's banner plus the shim's JSON as
+the cell, and returns the silex-memory block's banner plus the shim's JSON as
 `additionalContext`.  It never reads a candidate: the shim's stdout is passed
 through unchanged.
 """

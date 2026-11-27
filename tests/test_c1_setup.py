@@ -19,12 +19,8 @@ def _clean_repo(tmp_path: Path) -> Path:
     repo.mkdir()
     shutil.copy2(ROOT / ".gitignore", repo / ".gitignore")
     shutil.copytree(ROOT / "memsync", repo / "memsync")
-    shutil.copytree(ROOT / "bin", repo / "bin")
     for cache in repo.rglob("__pycache__"):
         shutil.rmtree(cache)
-    (repo / "config").mkdir()
-    for name in ("memu_schema.json", "claude-block.md"):
-        shutil.copy2(ROOT / "config" / name, repo / "config" / name)
     (repo / "probes" / "c1").mkdir(parents=True)
     for name in ("tasks.json", "distractors.json", "instructions-S.md", "instructions-H.md",
                  "push_hook.py", "claude.sb"):
@@ -43,7 +39,7 @@ def _clean_repo(tmp_path: Path) -> Path:
 def _fake_memu(tmp_path: Path) -> Path:
     keys = [f"r{i:02d}" for i in range(1, 37)]
     fake = tmp_path / "real-memu"
-    tags = ",".join('{"description": "[orca-memory memory/orca-probe-c1-%s-%s @ abc · source: probe]"}' % (NONCE, key)
+    tags = ",".join('{"description": "[silex-memory memory/silex-probe-c1-%s-%s @ abc · source: probe]"}' % (NONCE, key)
                    for key in keys)
     fake.write_text('#!/bin/bash\nprintf \'{"hits": [' + tags + ']}\\n\'\n')
     fake.chmod(0o755)
@@ -57,7 +53,7 @@ set -eu
 mkdir -p "$RUN/state/current"
 /usr/bin/python3 - "$RUN/state/current/manifest.json" <<'PYX'
 import json, sys
-records = [["memory", f"orca-probe-c1-x-r{j:02d}"] for j in range(1, 101)]
+records = [["memory", f"silex-probe-c1-x-r{j:02d}"] for j in range(1, 101)]
 json.dump({"records": records}, open(sys.argv[1], "w"))
 PYX
 ''')
@@ -75,7 +71,7 @@ def _fake_claude(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _run_setup(tmp_path: Path, *, fake_mode: bool) -> Path:
-    root = tmp_path / "orca-c1"
+    root = tmp_path / "silex-c1"
     config = tmp_path / "config.env"
     config.write_text("MEMU_MEMORY_MODE=local\n")
     skill = tmp_path / "SKILL.md"
@@ -100,13 +96,13 @@ def test_setup_seeds_nonce_records_instructions_shim_and_config(tmp_path):
     c1 = run.parent
     records = sorted((run / "records" / "memory").glob("*.md"))
     assert len(records) == 100
-    assert all(path.name.startswith(f"orca-probe-c1-{NONCE}-") for path in records)
-    r01 = (run / "records" / "memory" / f"orca-probe-c1-{NONCE}-r01.md").read_text()
+    assert all(path.name.startswith(f"silex-probe-c1-{NONCE}-") for path in records)
+    r01 = (run / "records" / "memory" / f"silex-probe-c1-{NONCE}-r01.md").read_text()
     assert "description: The name of the user's home-lab NAS." in r01
     assert "source: c1-probe-testnonce" in r01
     assert f"nas-heather-{NONCE}" in r01
     assert "{nonce}" not in r01
-    r09 = (run / "records" / "memory" / f"orca-probe-c1-{NONCE}-r09.md").read_text()
+    r09 = (run / "records" / "memory" / f"silex-probe-c1-{NONCE}-r09.md").read_text()
     assert f"Archive-Orchid-{NONCE}" in r09
     log = subprocess.run(["git", "-C", str(run / "records"), "log", "-1", "--format=%h"], capture_output=True, text=True, check=True)
     assert log.stdout.strip()
@@ -152,7 +148,7 @@ def test_non_fake_setup_runs_rebuild_and_smoke(tmp_path):
 
 
 def test_setup_refuses_a_skill_without_the_shim_or_with_a_bare_command(tmp_path):
-    root = tmp_path / "orca-c1"
+    root = tmp_path / "silex-c1"
     root.mkdir()
     config = tmp_path / "config.env"
     config.write_text("MEMU_MEMORY_MODE=local\n")
@@ -171,7 +167,7 @@ def test_setup_refuses_a_skill_without_the_shim_or_with_a_bare_command(tmp_path)
 
 def test_setup_refuses_dirty_tracked_and_untracked_checkouts(tmp_path):
     repo = _clean_repo(tmp_path)
-    root = tmp_path / "orca-c1"
+    root = tmp_path / "silex-c1"
     config = tmp_path / "config.env"
     config.write_text("MEMU_MEMORY_MODE=local\n")
     skill = tmp_path / "SKILL.md"
@@ -189,7 +185,7 @@ def test_setup_refuses_dirty_tracked_and_untracked_checkouts(tmp_path):
 
 
 def test_setup_refuses_a_claude_binary_the_profile_does_not_allow(tmp_path):
-    root = tmp_path / "orca-c1"
+    root = tmp_path / "silex-c1"
     root.mkdir()
     config = tmp_path / "config.env"
     config.write_text("MEMU_MEMORY_MODE=local\n")
@@ -209,7 +205,7 @@ def test_setup_refuses_a_claude_binary_the_profile_does_not_allow(tmp_path):
 
 
 def test_skip_claude_exec_is_ignored_outside_fake_mode(tmp_path):
-    root = tmp_path / "orca-c1"
+    root = tmp_path / "silex-c1"
     root.mkdir()
     config = tmp_path / "config.env"
     config.write_text("MEMU_MEMORY_MODE=local\n")

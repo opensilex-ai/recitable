@@ -62,7 +62,7 @@ class Base(unittest.TestCase):
         self.lay = state.layout(self.state_dir, self.repo)
         self.client_home = self.base / "client-home"
         self.client_home.mkdir(mode=0o700)
-        self.tmp_before = set(Path(tempfile.gettempdir()).glob("orca-capture-*"))
+        self.tmp_before = set(Path(tempfile.gettempdir()).glob("silex-capture-*"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -118,8 +118,8 @@ class Base(unittest.TestCase):
         self.assertTrue(server._refuses(settings.port), f"port {settings.port} still listens")
         if pgid is not None:
             self.assertEqual(server._group_stats(pgid), [], "the process group is not empty")
-        self.assertEqual(set(Path(tempfile.gettempdir()).glob("orca-capture-*")) - self.tmp_before, set(),
-                         "an orca-capture-* directory was left behind")
+        self.assertEqual(set(Path(tempfile.gettempdir()).glob("silex-capture-*")) - self.tmp_before, set(),
+                         "an silex-capture-* directory was left behind")
 
     # extraction child
 
@@ -131,7 +131,7 @@ class Base(unittest.TestCase):
 
     def run_extract(self, envelope, profile=None, script=None):
         argv = ["/usr/bin/sandbox-exec", "-p", profile or confine.client_profile(self.lay.root, (self.repo, ROOT)),
-                self.python, "-I", "-B", str(script or ROOT / "bin" / "capture_extract.py")]
+                self.python, "-I", "-B", str(script or ROOT / "memsync" / "bin" / "capture_extract.py")]
         result = confine.run_child(argv, json.dumps(envelope).encode(), self.client_env(), 1 << 20, 60, 65)
         self.assertTrue(result.ok, result.reason)
         return json.loads(result.stdout)
@@ -314,7 +314,7 @@ class ExtractUnitTest(unittest.TestCase):
         items = [
             {"name": "Prefers Small Commits", "description": "Commits", "body": "Small commits."},
             {"name": "日本語", "description": "d", "body": "b"},
-            {"name": "orca-probe-x", "description": "d2", "body": "b2"},
+            {"name": "silex-probe-x", "description": "d2", "body": "b2"},
             {"name": "x", "description": "", "body": "b"},
             {"name": "y", "description": "d", "body": "b" * 1201},
             {"name": "z", "description": "d", "body": "line\x01"},
@@ -325,7 +325,7 @@ class ExtractUnitTest(unittest.TestCase):
         ]
         proposals, dropped = extract.validate(items)
         self.assertEqual([p.name for p in proposals],
-                         ["prefers-small-commits", "cap-" + state.content_key("d", "b")[:8], "cap-orca-probe-x"])
+                         ["prefers-small-commits", "cap-" + state.content_key("d", "b")[:8], "cap-silex-probe-x"])
         self.assertEqual(dropped, {"description": 1, "body": 2, "fields": 2, "type": 1, "not-object": 1})
 
     def test_validate_drops_c1_controls_in_body_and_description(self):
@@ -340,9 +340,9 @@ class ExtractUnitTest(unittest.TestCase):
         self.assertEqual(dropped, {"max-items": 2})
 
     def test_validate_can_leave_the_reserved_prefix(self):
-        proposals, _dropped = extract.validate([{"name": "orca-probe-x", "description": "d", "body": "b"}],
+        proposals, _dropped = extract.validate([{"name": "silex-probe-x", "description": "d", "body": "b"}],
                                                key_prefix_ok=False)
-        self.assertEqual(proposals[0].name, "orca-probe-x")
+        self.assertEqual(proposals[0].name, "silex-probe-x")
 
     def test_answer_json_round_trip(self):
         answer = extract.Answer("ok", "", (state.Proposal("n", "d", "b"),), {"x": 2}, "raw", 10, 5, "stop", 1.5)
@@ -445,16 +445,16 @@ class ExtractAskTest(Base):
         if not MEMU.exists():
             self.skipTest("the real memU interpreter is not installed")
         bundle = self.base / "bundle"
-        (bundle / "bin").mkdir(parents=True)
+        (bundle / "memsync" / "bin").mkdir(parents=True)
         (bundle / "memsync" / "capture").mkdir(parents=True)
-        shutil.copy2(ROOT / "bin" / "capture_extract.py", bundle / "bin")
+        shutil.copy2(ROOT / "memsync" / "bin" / "capture_extract.py", bundle / "memsync" / "bin")
         for rel in ("memsync/__init__.py", "memsync/capture/__init__.py", "memsync/capture/confine.py"):
             shutil.copy2(ROOT / rel, bundle / rel)
         with FakeOllama(chat=[{"content": '{"memories": []}'}]) as fake:
             envelope = {"url": fake.url + "/api/chat", "timeout": 10,
                         "body": {"model": "m", "stream": False, "messages": []}}
             answer = self.run_extract(envelope, profile=confine.client_profile(self.lay.root, (self.repo, ROOT)),
-                                      script=bundle / "bin" / "capture_extract.py")
+                                      script=bundle / "memsync" / "bin" / "capture_extract.py")
         self.assertEqual(answer["status"], 200)
         self.assertEqual(list(bundle.rglob("__pycache__")), [], "the child wrote bytecode despite -B")
 
@@ -567,8 +567,8 @@ class ServerLifetimeTest(Base):
             time.sleep(0.3)
         self.assertTrue(server._refuses(port), "the port was still bound 25 s after the crash")
         self.assertFalse(_token_alive(token), "a process still carries the run's token")
-        crashed = set(Path(tempfile.gettempdir()).glob("orca-capture-*")) - self.tmp_before
-        self.tmp_before = set(Path(tempfile.gettempdir()).glob("orca-capture-*"))
+        crashed = set(Path(tempfile.gettempdir()).glob("silex-capture-*")) - self.tmp_before
+        self.tmp_before = set(Path(tempfile.gettempdir()).glob("silex-capture-*"))
         with self.live(settings) as srv:
             server.check(srv)
         self.assert_stopped(settings)
@@ -622,7 +622,7 @@ class ServerLifetimeTest(Base):
             self.assertTrue(self.lay.daemon.exists(), "daemon.json must be kept for a listener that is not ours")
 
     def test_a_stale_daemon_json_without_a_listener_is_removed(self):
-        stale = Path(tempfile.mkdtemp(prefix="orca-capture-stale-"))
+        stale = Path(tempfile.mkdtemp(prefix="silex-capture-stale-"))
         self.assertTrue(stale.is_dir())
         settings = self.settings()
         with state.locked(self.lay):
@@ -632,7 +632,7 @@ class ServerLifetimeTest(Base):
         with self.live(settings) as srv:
             self.assertNotEqual(json.loads(self.lay.daemon.read_bytes())["token"], "deadbeef")
             server.check(srv)
-        self.assertFalse(stale.exists(), "a stale orca-capture-* directory was kept")
+        self.assertFalse(stale.exists(), "a stale silex-capture-* directory was kept")
 
     def test_a_stale_pgid_whose_process_runs_another_command_is_not_killed(self):
         sleeper = subprocess.Popen(["/bin/sleep", "60"])
@@ -724,9 +724,9 @@ class ProbeTest(Base):
     def probe(self, address):
         result = confine.run_child(
             ["/usr/bin/sandbox-exec", "-p", confine.client_profile(self.lay.root, (self.repo, ROOT)),
-             self.python, "-I", "-B", str(ROOT / "bin" / "capture_extract.py")],
+             self.python, "-I", "-B", str(ROOT / "memsync" / "bin" / "capture_extract.py")],
             json.dumps({"probe_connect": address}).encode(),
-            self.client_env(ORCA_CAPTURE_PROBE="1"), 1 << 20, 60, 65)
+            self.client_env(SILEX_CAPTURE_PROBE="1"), 1 << 20, 60, 65)
         self.assertTrue(result.ok, result.reason)
         return json.loads(result.stdout)
 
@@ -801,7 +801,7 @@ def _terminate(proc):
 
 def _token_alive(token):
     output = subprocess.run(["ps", "-Eww", "-A"], capture_output=True, text=True).stdout
-    return f"ORCA_CAPTURE_SERVER={token}" in output
+    return f"SILEX_CAPTURE_SERVER={token}" in output
 
 
 class ProfileTest(unittest.TestCase):

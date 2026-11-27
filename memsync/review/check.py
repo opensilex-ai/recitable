@@ -14,13 +14,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import MemsyncError, embedding, records, store
+from .. import MemsyncError, command, embedding, records, store
 from . import Layout
 from . import judge
 from .lark import LARK_DOMAIN, client_for
 
 BOT_INFO = "/open-apis/bot/v3/info"
-SETUP_HINT = "rerun bin/setup-machine.sh"
+
+
+def setup_hint() -> str:
+    """What to run when memU is not the one setup installed. A function, so it names the install that asks."""
+    return f"run: {command()} setup"
+
+
 SYNTHETIC = judge.JudgeItem(cid="0c0ffee00c0ffee0", key="review-check",
                             description="Indents Makefile recipes with tabs",
                             body="The user indents Makefile recipe lines with tabs, never spaces.",
@@ -82,7 +88,7 @@ def app_line(app_id: str, secret: str, domain: str, client_factory: Callable[...
 
 def checkout_line(repo: str | None) -> Line:
     if not repo:
-        return Line("checkout", False, "config.json names no checkout; run memsync review pair")
+        return Line("checkout", False, f"config.json names no checkout; run {command()} review pair")
     path = Path(repo)
     if not path.is_dir() or not os.access(path, os.W_OK):
         return Line("checkout", False, f"{path} is not a writable directory")
@@ -110,7 +116,7 @@ def judge_line(lay: Layout, runner: Callable[..., Any] | None = None) -> Line:
     """One CodexJudge call on SYNTHETIC; `runner` replaces the codex process boundary in tests."""
     auth = lay.codex_home / "auth.json"
     if not auth.is_file():
-        return Line("judge", False, f"{auth} missing; run memsync review login")
+        return Line("judge", False, f"{auth} missing; run {command()} review login")
     process = runner or judge.run_batch
     failures: list[str] = []
 
@@ -141,9 +147,9 @@ def index_line(memu: str | None = None, *, read_config: Callable[[], dict] = emb
     """The rebuild path an accept uses: an installed memu with a recorded commit, and one local embedding."""
     binary = memu or _memu_binary()
     if not (os.path.isfile(binary) and os.access(binary, os.X_OK)):
-        return Line("index", False, f"no memu at {binary}; {SETUP_HINT}")
+        return Line("index", False, f"no memu at {binary}; {setup_hint()}")
     if embedding.commit_in(embedding.direct_url_path(embedding.venv_of(binary))) is None:
-        return Line("index", False, f"memU at {binary} records no git commit; {SETUP_HINT}")
+        return Line("index", False, f"memU at {binary} records no git commit; {setup_hint()}")
     try:
         config = read_config()
         embedding.check_local_only(config, "memU config.env")
@@ -175,7 +181,7 @@ def run(lay: Layout, config: dict, *, secret_reader=None, client_factory: Callab
     else:
         lines.append(app_line(app_id, secret, domain, client_factory))
     paired = config.get("open_id")
-    lines.append(Line("paired", bool(paired), f"open_id {paired}" if paired else "not paired; run memsync review pair"))
+    lines.append(Line("paired", bool(paired), f"open_id {paired}" if paired else f"not paired; run {command()} review pair"))
     lines.append(judge_check(lay))
     lines.append(store_line(lay, config.get("repo")))
     lines.append(index_check())

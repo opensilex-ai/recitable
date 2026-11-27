@@ -15,15 +15,23 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import EXIT_INVALID, EXIT_NO_STORE, EXIT_OFFLINE, MemsyncError, StoreMoved, index, records
+from . import EXIT_INVALID, EXIT_NO_STORE, EXIT_OFFLINE, MemsyncError, StoreMoved, command, index, records
 
 FILENAME = "store.json"
 MOVE_FILENAME = "move.json"
 BRANCH = "main"
-FALLBACK_IDENTITY = (("user.name", "orca-memory"), ("user.email", "orca-memory@localhost"))
-AGENT_PLISTS = "ai.opensilex.orca-memory.*.plist"
-REMEDY = "run: python3 -m memsync init"
-MOVE_NOTE = "to move this machine's store use: python3 -m memsync move-store --to <path>"
+FALLBACK_IDENTITY = (("user.name", "silex-memory"), ("user.email", "silex-memory@localhost"))
+AGENT_PLISTS = "ai.opensilex.silex-memory.*.plist"
+
+
+def remedy() -> str:
+    """What to run when this Mac has no usable pointer. A function, so it names the install that asks."""
+    return f"run: {command()} init"
+
+
+def move_note() -> str:
+    """What to run to move this Mac's store. A function, for the same reason as `remedy`."""
+    return f"to move this machine's store use: {command()} move-store --to <path>"
 
 
 @dataclass(frozen=True)
@@ -37,7 +45,7 @@ class Move:
 
 
 def default_path() -> Path:
-    return Path("~/.orca-memory").expanduser()
+    return Path("~/.silex-memory").expanduser()
 
 
 def recorded(state: Path) -> Path | None:
@@ -47,10 +55,10 @@ def recorded(state: Path) -> Path | None:
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as error:
-        raise MemsyncError(EXIT_NO_STORE, f"{state / FILENAME} is unreadable ({error}); move it aside, then {REMEDY}") from None
+        raise MemsyncError(EXIT_NO_STORE, f"{state / FILENAME} is unreadable ({error}); move it aside, then {remedy()}") from None
     path = data.get("path") if isinstance(data, dict) else None
     if not isinstance(path, str) or not os.path.isabs(path):
-        raise MemsyncError(EXIT_NO_STORE, f"{state / FILENAME} does not name an absolute path; move it aside, then {REMEDY}")
+        raise MemsyncError(EXIT_NO_STORE, f"{state / FILENAME} does not name an absolute path; move it aside, then {remedy()}")
     return Path(path)
 
 
@@ -98,9 +106,9 @@ def clear_move(state: Path) -> None:
 
 
 def _barrier(state: Path, move: Move) -> StoreMoved:
-    ways = f"finish it with: python3 -m memsync move-store --to {move.target}"
+    ways = f"finish it with: {command()} move-store --to {move.target}"
     if recorded(state) == move.source:
-        ways += ", or undo it with: python3 -m memsync move-store --abort"
+        ways += f", or undo it with: {command()} move-store --abort"
     return StoreMoved(f"a store move is unfinished; {ways}")
 
 
@@ -111,9 +119,9 @@ def read(state: Path) -> Path:
         raise _barrier(state, move)
     path = recorded(state)
     if path is None:
-        raise MemsyncError(EXIT_NO_STORE, f"no record store on this machine; {REMEDY}")
+        raise MemsyncError(EXIT_NO_STORE, f"no record store on this machine; {remedy()}")
     if not (path / ".git").exists():
-        raise MemsyncError(EXIT_NO_STORE, f"the record store {path} is not a Git repository; {REMEDY} --store <path>")
+        raise MemsyncError(EXIT_NO_STORE, f"the record store {path} is not a Git repository; {remedy()} --store <path>")
     return path
 
 
@@ -129,7 +137,7 @@ def read_matching(state: Path, named: str | Path | None, source: str, reader: Ca
     """The pointer's store. A copy of its path never selects a store: when it names another one, this refuses."""
     path = reader(state)
     if named is not None and Path(named).resolve() != path.resolve():
-        raise _refuse(f"{source} names {named} but this machine's store is {path}; {MOVE_NOTE}")
+        raise _refuse(f"{source} names {named} but this machine's store is {path}; {move_note()}")
     return path
 
 
@@ -158,7 +166,7 @@ def _first_commit(repo: Path) -> None:
     (repo / "memory").mkdir(exist_ok=True)
     (repo / "skill").mkdir(exist_ok=True)
     _must(_git(repo, "add", ".gitignore"), "cannot stage the store's first file")
-    _must(_git(repo, "commit", "-q", "-m", "orca-memory: create the record store"), "cannot make the store's first commit")
+    _must(_git(repo, "commit", "-q", "-m", "silex-memory: create the record store"), "cannot make the store's first commit")
 
 
 def _stage_new(staging: Path) -> None:
@@ -243,7 +251,7 @@ def _persisted_copies(state: Path, home: Path) -> list[tuple[str, Path]]:
 def _check_copies(state: Path, home: Path, path: Path) -> None:
     for source, other in _persisted_copies(state, home):
         if other.resolve() != path:
-            raise _refuse(f"{source} already names the store {other}; {MOVE_NOTE}")
+            raise _refuse(f"{source} already names the store {other}; {move_note()}")
 
 
 def _check_index(state: Path, path: Path, tool: Path) -> None:
@@ -253,7 +261,7 @@ def _check_index(state: Path, path: Path, tool: Path) -> None:
         return
     raise _refuse(
         f"this machine already has an index of other records. If it is left from a failed install, move {state / 'gen'} "
-        f"and {state / 'current'} aside and rerun; otherwise {MOVE_NOTE}"
+        f"and {state / 'current'} aside and rerun; otherwise {move_note()}"
     )
 
 
@@ -278,7 +286,7 @@ def init(
         raise _barrier(state, move)
     existing = recorded(state)
     if existing is not None and existing != path:
-        raise _refuse(f"this machine's store is {existing}; {MOVE_NOTE}")
+        raise _refuse(f"this machine's store is {existing}; {move_note()}")
     _check_placement(state, path)
     _check_copies(state, home, path)
     if _inside_other_repo(path):

@@ -57,7 +57,7 @@ class CodexFixture:
         self.codex_home = self.home / ".codex"
         self.codex_home.mkdir(parents=True)
         (self.home / ".memu").mkdir()
-        self.state = self.home / ".memu" / "orca"
+        self.state = self.home / ".memu" / "silex"
         self.hook_root = self.home / ".memu" / "codex-hook"
         self.venv = make_venv(self.base / "uv-tools" / "memu-cli", commit)
         self.control = self.base / "embed"

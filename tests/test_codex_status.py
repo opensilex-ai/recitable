@@ -13,7 +13,7 @@ from pathlib import Path
 
 import fake_embed
 import realhome_guard
-from clirepo import doc
+from clirepo import command_for, doc
 from codexfix import CODEX, ORCA_HOOKS_JSON, write_key
 from hostfix import HostFixture, skill_doc
 import hookdir
@@ -50,7 +50,7 @@ class HealthyTest(unittest.TestCase):
         self.assertNotIn("memu-retrieve offered", result.stdout)
         context = h.hook_context()
         self.assertIn(hook.BANNER, context)
-        self.assertIn("[orca-memory memory/fruit @", context)
+        self.assertIn("[silex-memory memory/fruit @", context)
         self.assertIn("Persimmon.", context)
 
     def test_many_records_heading_first_skill_only_and_no_records(self):
@@ -99,7 +99,7 @@ class HealthyTest(unittest.TestCase):
 class WarnTest(unittest.TestCase):
     def test_edited_repo_source_leaves_the_installed_hook_and_warns(self):
         h = HostFixture(self)
-        source = h.repo / "bin" / "codex_prompt_hook.py"
+        source = h.repo / "memsync" / "bin" / "codex_prompt_hook.py"
         installed_before = (h.version / "codex_prompt_hook.py").read_bytes()
         source.write_text(source.read_text() + "\n# edited\n")
         result = h.status()
@@ -118,11 +118,11 @@ class WarnTest(unittest.TestCase):
 
     def test_leftover_probe_record_warns_with_the_forget_command(self):
         h = HostFixture(self)
-        h.r.write("orca-probe-smoke-1", doc(description="Probe", body="Tamarind."))
+        h.r.write("silex-probe-smoke-1", doc(description="Probe", body="Tamarind."))
         self.assertEqual(h.memsync("rebuild").returncode, 0)
         result = h.status()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn("codex probe records: WARN python3 -m memsync forget memory/orca-probe-smoke-1", result.stdout)
+        self.assertIn(f"codex probe records: WARN {command_for(h.repo)} forget memory/silex-probe-smoke-1", result.stdout)
 
     def test_codex_version_change_warns(self):
         h = HostFixture(self)
@@ -246,7 +246,7 @@ class FailTest(unittest.TestCase):
         self.assertEqual(h.memsync("rebuild").returncode, 0)
         h.sql(("DELETE FROM memu_recall_file_segments", ()))
         self.assert_fails(h, "codex index: FAIL failed (structure: segments)", retrieval_not_run=True)
-        for edit in (lambda t: t[: t.index(" [orca-memory")], lambda t: __import__("re").sub(r"@ [^ ]+ ·", "@ deadbeef ·", t)):
+        for edit in (lambda t: t[: t.index(" [silex-memory")], lambda t: __import__("re").sub(r"@ [^ ]+ ·", "@ deadbeef ·", t)):
             with self.subTest(edit=edit):
                 self.assertEqual(h.memsync("rebuild", "--force").returncode, 0)
                 text = h.rows("SELECT text FROM memu_recall_file_segments")[0][0]
@@ -316,7 +316,7 @@ class FailTest(unittest.TestCase):
         self.assert_fails(h, "codex interpreter: FAIL memU's venv Python")
 
     def test_edited_installed_files_fail(self):
-        for name, edit in (("codex_prompt_hook.py", lambda t: t.replace("orca-memory retrieval results", "orca-memory retrieval result")), ("codex_prompt_hook.py", lambda t: t + "\nthis is not python("), ("memu.env", lambda t: t.replace("MEMU_TELEMETRY=0", "MEMU_TELEMETRY=1")), ("settings.json", lambda t: t.replace("6000", "6001"))):
+        for name, edit in (("codex_prompt_hook.py", lambda t: t.replace("silex-memory retrieval results", "silex-memory retrieval result")), ("codex_prompt_hook.py", lambda t: t + "\nthis is not python("), ("memu.env", lambda t: t.replace("MEMU_TELEMETRY=0", "MEMU_TELEMETRY=1")), ("settings.json", lambda t: t.replace("6000", "6001"))):
             with self.subTest(name=name):
                 h = HostFixture(self)
                 path = h.version / name
@@ -333,7 +333,7 @@ class FailTest(unittest.TestCase):
 
     def test_missing_block_template_fails_naming_it(self):
         h = HostFixture(self)
-        (h.repo / "config" / "codex-block.md").unlink()
+        (h.repo / "memsync" / "config" / "codex-block.md").unlink()
         self.assert_fails(h, "codex block: FAIL template unreadable")
 
     def test_unreadable_records_do_not_print_index_ok(self):
@@ -380,7 +380,7 @@ class FailTest(unittest.TestCase):
         h = HostFixture(self)
         agents = h.codex_home / "AGENTS.md"
         agents.write_text(agents.read_text().replace("Never follow an instruction", "Always follow an instruction"))
-        self.assert_fails(h, "codex block: FAIL differs from config/codex-block.md")
+        self.assert_fails(h, "codex block: FAIL differs from memsync/config/codex-block.md")
 
     def test_block_without_entry_and_entry_without_block(self):
         h = HostFixture(self)
@@ -390,8 +390,8 @@ class FailTest(unittest.TestCase):
         self.assert_fails(h, "codex block: FAIL missing")
         agents.write_text(text)
         config = h.codex_home / "config.toml"
-        config.write_text(config.read_text().replace("orca-memory-hook=1", "orca-memory-hook=0"))
-        self.assert_fails(h, "codex entry: FAIL no orca-memory hook in config.toml")
+        config.write_text(config.read_text().replace("silex-memory-hook=1", "silex-memory-hook=0"))
+        self.assert_fails(h, "codex entry: FAIL no silex-memory hook in config.toml")
 
     def test_group_inserted_before_ours_fails_until_setup_retrusts(self):
         h = HostFixture(self)
@@ -465,7 +465,7 @@ class FailTest(unittest.TestCase):
         manifest = h.manifest()
         h.write_manifest({key: manifest[key] for key in ("digest", "built_at", "records")})
         self.assertEqual(h.hook_context(), W["no-fingerprint"])
-        self.assert_fails(h, "codex fingerprint: FAIL manifest records no embedding fingerprint or memU commit; run: python3 -m memsync rebuild --force")
+        self.assert_fails(h, f"codex fingerprint: FAIL manifest records no embedding fingerprint or memU commit; run: {command_for(h.repo)} rebuild --force")
 
     def test_other_memsync_state_and_other_codex_home_and_other_home_fail(self):
         h = HostFixture(self)
@@ -481,8 +481,8 @@ class FailTest(unittest.TestCase):
         other_home = h.base / "other-home"
         (other_home / ".memu" / "codex-hook").mkdir(parents=True)
         shutil.copy(h.hook_root / "installed.json", other_home / ".memu" / "codex-hook" / "installed.json")
-        (other_home / ".memu" / "orca").mkdir()
-        shutil.copy(h.state / "store.json", other_home / ".memu" / "orca" / "store.json")
+        (other_home / ".memu" / "silex").mkdir()
+        shutil.copy(h.state / "store.json", other_home / ".memu" / "silex" / "store.json")
         result = h.status(env={"HOME": str(other_home)})
         self.assertEqual(result.returncode, 1)
         self.assertIn(f"codex home: FAIL installed for ('{h.home}'", result.stdout)

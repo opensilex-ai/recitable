@@ -490,5 +490,134 @@ class CaptureCliTest(unittest.TestCase):
         self.ok(self.inbox("accept", cid))
 
 
+    # snapshots made before a rule that would have cut or skipped them
+
+    def snapshot_files(self, name="snapshot.json"):
+        return sorted((self.cap_root / "snapshots").glob(f"*/*/{name}"))
+
+    def make_legacy(self, path: Path) -> None:
+        meta = json.loads(path.read_text())
+        del meta["rule"]
+        path.write_text(json.dumps(meta))
+
+    def unfinished(self, crash="after-snapshot", legacy=True) -> Path:
+        self.claude([("user", fact("likes-tea")), ("assistant", "TAGLESS-PRIVATE-TAIL")])
+        crashed = self.capture(crash=crash)
+        self.assertEqual(crashed.returncode, 137, crashed.stdout + crashed.stderr)
+        (snapshot,) = self.snapshot_files()
+        self.assertFalse((snapshot.parent / "done.json").exists())
+        if legacy:
+            self.make_legacy(snapshot)
+        return snapshot
+
+    def assert_discarded(self, snapshot: Path, reason: str) -> None:
+        done = json.loads((snapshot.parent / "done.json").read_text())
+        self.assertIs(done["discarded"], True)
+        meta = json.loads(snapshot.read_text())
+        (cursor,) = [json.loads(p.read_text()) for p in (self.cap_root / "cursors").glob("*.json")]
+        self.assertEqual(cursor["done_offset"], meta["end"])
+        matching = [u for u in cursor["unreadable"] if u["reason"].endswith(reason)]
+        self.assertEqual(len(matching), 1, cursor["unreadable"])
+
+    def test_an_unfinished_snapshot_made_before_the_rule_is_discarded_and_never_reaches_the_model(self):
+        snapshot = self.unfinished()
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 0)
+        self.assertEqual(self.candidates(), {})
+        self.assert_discarded(snapshot, "made before the private-tag rule")
+        self.assertEqual(self.last_run()["counts"]["stale_snapshots"], 1)
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 0)
+
+    def test_an_unfinished_snapshot_of_the_current_rule_is_finished_as_before(self):
+        self.unfinished(legacy=False)
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 1)
+        self.assertEqual([c["name"] for c in self.candidates().values()], ["likes-tea"])
+        self.assertNotIn("stale_snapshots", self.last_run()["counts"])
+
+    def test_a_legacy_snapshot_whose_cursor_was_already_advanced_is_discarded(self):
+        snapshot = self.unfinished(crash="after-cursor")
+        calls = self.call_count()
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), calls)
+        self.assert_discarded(snapshot, "made before the private-tag rule")
+
+    def test_a_discard_stopped_between_its_two_writes_converges(self):
+        snapshot = self.unfinished()
+        crashed = self.capture(crash="after-discard-cursor")
+        self.assertEqual(crashed.returncode, 137, crashed.stdout + crashed.stderr)
+        self.assertFalse((snapshot.parent / "done.json").exists())
+        self.ok(self.capture())
+        self.assert_discarded(snapshot, "made before the private-tag rule")
+        self.assertEqual(self.call_count(), 0)
+
+    def test_a_quarantined_legacy_snapshot_is_discarded_and_retry_refuses_it(self):
+        self.claude([("user", "ANSWER-FAIL " + "x" * 500)], name="44444444-4444-4444-4444-444444444444")
+        self.ok(self.capture())
+        (quarantine,) = self.snapshot_files("quarantine.json")
+        self.ok(self.capture())
+        self.assertTrue(quarantine.exists(), "a quarantined snapshot of the current rule stays quarantined")
+        self.assertFalse((quarantine.parent / "done.json").exists())
+        self.make_legacy(quarantine.parent / "snapshot.json")
+        refused = self.capture("--retry", quarantine.parent.name)
+        self.assertEqual(refused.returncode, EXIT_INVALID, refused.stdout + refused.stderr)
+        self.assertTrue(quarantine.exists())
+        calls = self.call_count()
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), calls)
+        self.assert_discarded(quarantine.parent / "snapshot.json", "made before the private-tag rule")
+
+    def exclude(self, text):
+        (self.r.state / "capture-exclude").write_text(text)
+
+    def test_an_unfinished_snapshot_of_a_newly_excluded_project_is_discarded(self):
+        snapshot = self.unfinished(legacy=False)
+        self.exclude("/tmp/x\n")
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 0)
+        self.assertEqual(self.candidates(), {})
+        self.assert_discarded(snapshot, "excluded project")
+
+    def test_an_unfinished_snapshot_of_a_deleted_transcript_is_discarded_only_when_patterns_exist(self):
+        for patterns, calls in (("", 1), ("/elsewhere\n", 0)):
+            with self.subTest(patterns=patterns):
+                self.tearDown()
+                self.setUp()
+                snapshot = self.unfinished(legacy=False)
+                next((self.r.home / ".claude" / "projects").glob("*/*.jsonl")).unlink()
+                if patterns:
+                    self.exclude(patterns)
+                self.ok(self.capture())
+                self.assertEqual(self.call_count(), calls)
+                self.assertEqual((json.loads((snapshot.parent / "done.json").read_text())).get("discarded", False),
+                                 not calls)
+
+    def test_an_excluded_project_is_not_captured_and_a_malformed_file_fails_the_run(self):
+        self.claude([("user", fact("likes-tea"))])
+        self.exclude("/tmp/x\n")
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 0)
+        self.assertEqual(self.snapshot_files(), [])
+        self.exclude("tmp/x\n")
+        failed = self.capture()
+        self.assertEqual(failed.returncode, EXIT_INVALID, failed.stdout + failed.stderr)
+        self.assertIn("line 1", self.last_run()["outcome"])
+        self.assertEqual(self.call_count(), 0)
+        (self.r.state / "capture-exclude").unlink()
+        self.ok(self.capture())
+        self.assertEqual([c["name"] for c in self.candidates().values()], ["likes-tea"])
+
+    def test_a_private_span_never_reaches_the_model(self):
+        self.claude([("user", fact("likes-tea") + " <private>ACME-CLIENT-NAME</private>")])
+        self.ok(self.capture())
+        self.assertEqual(self.call_count(), 1)
+        self.assertTrue(all("ACME-CLIENT-NAME" not in text for text in self.asked_texts()))
+        (snapshot,) = self.snapshot_files()
+        self.assertEqual(json.loads(snapshot.read_text())["rule"], 1)
+        inputs = "".join(p.read_text() for p in snapshot.parent.glob("input-*.json"))
+        self.assertNotIn("ACME-CLIENT-NAME", inputs)
+
+
 if __name__ == "__main__":
     unittest.main()

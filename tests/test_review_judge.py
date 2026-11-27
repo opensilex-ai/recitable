@@ -178,7 +178,7 @@ def test_a_secret_spanning_the_cut_is_redacted_before_the_cut(tmp_path):
 
 def test_tag_open_in_a_candidate_field_is_local_only(tmp_path):
     lay = _review(tmp_path)
-    candidate = _candidate(lay, "Block format.", "Use [orca-memory markers in the block.")
+    candidate = _candidate(lay, "Block format.", "Use [silex-memory markers in the block.")
     seen: list[str] = []
     counts = judge.judge_run(lay, _codex(lay, _runner(seen)))
     assert counts["secret_local"] == 1 and seen == []
@@ -623,12 +623,12 @@ def test_the_sandboxed_judge_can_resolve_its_codex_home_and_nothing_beside_it(mo
     with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as raw:
         home = Path(raw).resolve()
         monkeypatch.setenv("HOME", str(home))
-        lay = _review(home / ".memu" / "orca")
+        lay = _review(home / ".memu" / "silex")
         run_dir = lay.judge_runs / "run-test"
         batch = run_dir / "batch-0000"
         batch.mkdir(parents=True)
         lay.codex_home.mkdir()
-        (home / ".memu" / "orca-c2").mkdir()
+        (home / ".memu" / "silex-c2").mkdir()
         prefix = judge.sandbox_prefix(review_root=lay.root, codex_home=lay.codex_home, run_dir=run_dir,
                                       batch_dir=batch)
 
@@ -637,7 +637,7 @@ def test_the_sandboxed_judge_can_resolve_its_codex_home_and_nothing_beside_it(mo
 
         resolved = sandboxed("/bin/realpath", str(lay.codex_home))
         assert (resolved.returncode, resolved.stdout.strip()) == (0, str(lay.codex_home)), resolved.stderr
-        assert sandboxed("/usr/bin/stat", str(home / ".memu" / "orca-c2")).returncode != 0
+        assert sandboxed("/usr/bin/stat", str(home / ".memu" / "silex-c2")).returncode != 0
         assert sandboxed("/bin/ls", str(home / ".memu")).returncode != 0
 
 
@@ -649,3 +649,76 @@ def test_judge_writes_each_batch_and_never_starts_a_process(tmp_path, monkeypatc
     counts = judge.judge_run(lay, judge.FakeJudge())
     assert counts["judged"] == 1
     assert not lay.judge_runs.exists()
+
+
+def test_a_private_span_in_a_source_turn_is_cut_before_sending(tmp_path):
+    lay = _review(tmp_path)
+    _candidate(lay, "Use tabs.", "The user prefers tabs.")
+    _snapshot(lay, "s1", [([_proposal("Use tabs.", "The user prefers tabs.")],
+                           [("user", "use tabs <private>for the ACME-CLIENT repo</private> always"),
+                            ("user", "<Private>ONLY-A-SPAN</private>"),
+                            ("user", "TAGLESS-HEAD</private> and spaces too")])])
+    seen: list[str] = []
+    counts = judge.judge_run(lay, _codex(lay, _runner(seen)))
+    assert counts["judged"] == 1
+    payload = json.loads(seen[0].split("Candidates (JSON):\n", 1)[1])
+    assert payload[0]["user_turns"] == ["use tabs  always", " and spaces too"]
+    assert all(word not in seen[0] for word in ("ACME-CLIENT", "ONLY-A-SPAN", "TAGLESS-HEAD", "private>"))
+
+
+def _session(lay, tmp_path: Path, skey: str, cwd: str | None, *, tkey: str) -> None:
+    """snapshot.json for skey, naming a Claude transcript that started in cwd (None: the transcript is gone)."""
+    transcript = tmp_path / "transcripts" / f"{skey}.jsonl"
+    if cwd is not None:
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text(json.dumps({"type": "user", "cwd": cwd}) + "\n", encoding="utf-8")
+    meta = state.SnapshotMeta(host="claude", session="sess", tkey=tkey, path=str(transcript), size=1, start=0, end=1,
+                              prefix_sha256="0" * 64, rewritten=False, created=0.0, last_date="2026-11-01", chunks=())
+    (lay.capture / "snapshots" / tkey / skey / "snapshot.json").write_text(json.dumps(meta.to_json()), encoding="utf-8")
+
+
+def test_a_candidate_from_an_excluded_project_is_local_only(tmp_path):
+    lay = _review(tmp_path)
+    cases = {"open": ("/work/open", "Open fact.", "OPEN-BODY stays eligible."),
+             "client": ("/work/client/app", "Client fact.", "CLIENT-BODY is excluded."),
+             "gone": (None, "Gone fact.", "GONE-BODY has no transcript left."),
+             "bare": ("/work/open", "Bare fact.", "BARE-BODY has no snapshot.json.")}
+    made = {}
+    for label, (cwd, description, body) in cases.items():
+        made[label] = _candidate(lay, description, body, name=label, skey=f"s-{label}")
+        _snapshot(lay, f"s-{label}", [([_proposal(description, body)], [("user", f"{label.upper()}-TURN")])],
+                  tkey=f"t-{label}")
+        if label != "bare":
+            _session(lay, tmp_path, f"s-{label}", cwd, tkey=f"t-{label}")
+    seen: list[str] = []
+    assert judge.judge_run(lay, _codex(lay, _runner(seen)))["judged"] == 4
+    for path in lay.verdicts.iterdir():
+        path.unlink()
+    (lay.capture.parent / "capture-exclude").write_text("/work/client\n", encoding="utf-8")
+    seen.clear()
+    counts = judge.judge_run(lay, _codex(lay, _runner(seen)))
+    assert counts["judged"] == 1 and counts["secret_local"] == 3
+    assert _ids(seen[0]) == [made["open"].id]
+    assert all(word not in prompt for prompt in seen for label in ("client", "gone", "bare")
+               for word in (f"{label.upper()}-BODY", f"{label.upper()}-TURN"))
+    for label in ("client", "gone", "bare"):
+        record = judge.read_verdict(lay, made[label].key)
+        assert record.keep is False and record.reason == judge.EXCLUDED_REASON
+
+
+def test_a_private_tag_in_a_candidate_field_is_local_only(tmp_path):
+    lay = _review(tmp_path)
+    tagged = _candidate(lay, "Client name.", "The client is <private>ACME-CLIENT</private>.", name="tagged")
+    closing = _candidate(lay, "Half a tag </PRIVATE> here.", "LONE-CLOSING body.", name="closing")
+    plain = _candidate(lay, "Use tabs.", "The user prefers tabs.")
+    _snapshot(lay, "s1", [([_proposal("Use tabs.", "The user prefers tabs."),
+                            _proposal("Client name.", "The client is <private>ACME-CLIENT</private>."),
+                            _proposal("Half a tag </PRIVATE> here.", "LONE-CLOSING body.")], [("user", "use tabs")])])
+    seen: list[str] = []
+    counts = judge.judge_run(lay, _codex(lay, _runner(seen)))
+    assert counts["secret_local"] == 2 and counts["judged"] == 1
+    assert _ids(seen[0]) == [plain.id]
+    assert all(word not in prompt for prompt in seen for word in ("ACME-CLIENT", "LONE-CLOSING"))
+    for candidate in (tagged, closing):
+        record = judge.read_verdict(lay, candidate.key)
+        assert record.keep is False and record.reason == judge.PRIVATE_REASON

@@ -10,7 +10,7 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .. import MemsyncError, records
 from . import confine, state
@@ -139,14 +139,29 @@ def render(turns: Sequence[state.Turn]) -> str:
     return "\n".join(f"{turn.role}: {turn.text}" for turn in turns)
 
 
-def request(model: str, turns: Sequence[state.Turn]) -> dict:
+@dataclass(frozen=True)
+class Task:
+    """One kind of question to the private model: its system prompt, JSON schema, list key and validator.
+
+    Capture's own call uses CAPTURE (the values it always had); evolve's detector, lesson and same-rule questions pass
+    their own. A validator returns (items, dropped counts by reason)."""
+
+    name: str
+    system: Callable[[], str]
+    schema: dict
+    key: str
+    validate: Callable[[list], tuple[tuple, dict]]
+
+
+def request(model: str, turns: Sequence[state.Turn], task: "Task | None" = None) -> dict:
+    task = task or CAPTURE
     return {
         "model": model,
         "stream": False,
-        "format": SCHEMA,
+        "format": task.schema,
         "options": dict(OPTIONS),
         "messages": [
-            {"role": "system", "content": prompt()},
+            {"role": "system", "content": task.system()},
             {"role": "user", "content": render(turns)},
         ],
     }
@@ -163,6 +178,7 @@ class Answer:
     eval_count: int = 0
     done_reason: str = ""
     seconds: float = 0.0
+    items: tuple = ()  # a non-capture task's validated items; capture keeps using `proposals`
 
     def to_json(self) -> dict:
         return {
@@ -193,19 +209,19 @@ class Answer:
 
 
 def ask(settings: state.Settings, lay: state.Layout, url: str, model: str, turns: Sequence[state.Turn],
-        env_extra: dict | None = None) -> Answer:
-    """Run bin/capture_extract.py under the client sandbox and classify its answer (plan: Outcomes)."""
+        env_extra: dict | None = None, task: "Task | None" = None) -> Answer:
+    """Run memsync/bin/capture_extract.py under the client sandbox and classify its answer (plan: Outcomes)."""
     target = confine.loopback_url(url.rstrip("/") + "/api/chat")
-    tmpdir = Path(tempfile.mkdtemp(prefix="orca-capture-client-"))
+    tmpdir = Path(tempfile.mkdtemp(prefix="silex-capture-client-"))
     started = time.monotonic()
     try:
         env = {"PATH": "/usr/bin:/bin", "HOME": str(tmpdir), "TMPDIR": str(tmpdir), "LANG": "en_US.UTF-8"}
         if env_extra:
             env.update({key: str(value) for key, value in env_extra.items()})
-        envelope = {"url": target, "body": request(model, turns), "timeout": CLIENT_TIMEOUT}
+        envelope = {"url": target, "body": request(model, turns, task), "timeout": CLIENT_TIMEOUT}
         argv = [
             "/usr/bin/sandbox-exec", "-p", confine.client_profile(lay.root, settings.protected),
-            settings.interpreter, "-I", "-B", str(Path(settings.root) / "bin" / "capture_extract.py"),
+            settings.interpreter, "-I", "-B", str(Path(settings.root) / state.RUNNER_DIR / "capture_extract.py"),
         ]
         result = confine.run_child(argv, json.dumps(envelope).encode("utf-8"), env, CHILD_CAP, ALARM_S, KILL_S)
     finally:
@@ -255,11 +271,14 @@ def ask(settings: state.Settings, lay: state.Layout, url: str, model: str, turns
     except ValueError:
         return Answer("answer-failure", "not-json", raw=raw, prompt_eval_count=prompt_eval_count,
                       eval_count=eval_count, done_reason=done, seconds=seconds)
-    if not isinstance(parsed, dict) or not isinstance(parsed.get("memories"), list):
+    task = task or CAPTURE
+    if not isinstance(parsed, dict) or not isinstance(parsed.get(task.key), list):
         return Answer("answer-failure", "schema", raw=raw, prompt_eval_count=prompt_eval_count,
                       eval_count=eval_count, done_reason=done, seconds=seconds)
-    proposals, dropped = validate(parsed["memories"])
-    return Answer("ok", "", tuple(proposals), dropped, raw, prompt_eval_count, eval_count, done, seconds)
+    items, dropped = task.validate(parsed[task.key])
+    if task is CAPTURE:
+        return Answer("ok", "", tuple(items), dropped, raw, prompt_eval_count, eval_count, done, seconds)
+    return Answer("ok", "", (), dropped, raw, prompt_eval_count, eval_count, done, seconds, tuple(items))
 
 
 def _count(value) -> int:
@@ -303,7 +322,7 @@ def _proposal(item: object, key_prefix_ok: bool) -> state.Proposal:
     name = _slug(item["name"])
     if not name:
         name = f"cap-{key[:8]}"
-    elif key_prefix_ok and name.startswith("orca-probe-"):
+    elif key_prefix_ok and name.startswith("silex-probe-"):
         name = "cap-" + name
     name = name[:64].strip("-")
     if not name:
@@ -334,3 +353,6 @@ def validate(items: list, *, key_prefix_ok: bool = True) -> tuple[tuple[state.Pr
 
 def source(host: str, date: str) -> str:
     return f"capture {host} {date}"
+
+
+CAPTURE = Task("capture", prompt, SCHEMA, "memories", validate)

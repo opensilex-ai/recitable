@@ -8,12 +8,15 @@ from pathlib import Path
 
 from typing import Callable
 
-from . import EXIT_CONFLICT, EXIT_DIRTY, EXIT_INVALID, EXIT_OFFLINE, MemsyncError, records
+from . import EXIT_CONFLICT, EXIT_DIRTY, EXIT_INVALID, EXIT_OFFLINE, MemsyncError, command, ontology, records
 
 REMOTE = "origin"
 BRANCH = "main"
 MERGE_REF = f"{REMOTE}/{BRANCH}"
-PROBE_PREFIX = "orca-probe-"
+PROBE_PREFIX = "silex-probe-"
+# Records plus what evolve writes. Everything here is validated before it is staged, and nothing else ever is.
+SCOPE = (*records.TRACKS, *ontology.PUBLISHED_SCOPE)
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
 def probe_records(entries: list[records.Entry]) -> list[str]:
@@ -21,10 +24,10 @@ def probe_records(entries: list[records.Entry]) -> list[str]:
 
 
 def refuse_probes(entries: list[records.Entry]) -> None:
-    """Reserved orca-probe-* records never leave this Mac, even when the probe that wrote them was killed (I7)."""
+    """Reserved silex-probe-* records never leave this Mac, even when the probe that wrote them was killed (I7)."""
     probes = probe_records(entries)
     if probes:
-        commands = "; ".join(f"python3 -m memsync forget {key}" for key in probes)
+        commands = "; ".join(f"{command()} forget {key}" for key in probes)
         raise MemsyncError(EXIT_INVALID, f"probe records exist and are never published: {', '.join(probes)}. Remove them first: {commands}")
 
 
@@ -94,7 +97,7 @@ def _record_ids(paths: list[str]) -> list[str]:
 
 
 def _dirty_records(repo: Path) -> str:
-    return _read(repo, "status", "--porcelain", "--", *records.TRACKS).strip()
+    return _read(repo, "status", "--porcelain", "--", *SCOPE).strip()
 
 
 def pull(repo: Path) -> PullResult:
@@ -104,7 +107,7 @@ def pull(repo: Path) -> PullResult:
     if dirty:
         raise MemsyncError(
             EXIT_DIRTY,
-            f"uncommitted changes under memory/ or skill/, so a merge could lose them; run `memsync publish` first:\n{dirty}",
+            f"uncommitted changes under {', '.join(f'{t}/' for t in SCOPE)} so a merge could lose them; run `{command()} publish` first:\n{dirty}",
         )
     if not _has_remote(repo):
         raise MemsyncError(
@@ -131,7 +134,7 @@ def pull(repo: Path) -> PullResult:
     raise MemsyncError(
         EXIT_CONFLICT,
         f"merge conflict in {ids}. memsync aborted the merge, so HEAD and the working tree are unchanged; "
-        "keep one version (or delete the record), run `memsync publish`, then pull again.",
+        f"keep one version (or delete the record), run `{command()} publish`, then pull again.",
     )
 
 
@@ -165,17 +168,17 @@ def _push(repo: Path) -> str:
 
 def _publishable_paths(repo: Path, entries: list[records.Entry]) -> list[str]:
     """The validated record files plus tracked record files that were deleted; nothing else is ever staged."""
-    present = [entry.record.relpath for entry in entries]
+    present = [entry.record.relpath for entry in entries] + ontology.scan_published(repo)
     # HEAD as well as the index: a deletion the user already staged is no longer in the index.
-    tracked = _read(repo, "ls-files", "--", *records.TRACKS).splitlines()
-    tracked += _read(repo, "ls-tree", "-r", "--name-only", "HEAD", "--", *records.TRACKS).splitlines()
+    tracked = _read(repo, "ls-files", "--", *SCOPE).splitlines()
+    tracked += _read(repo, "ls-tree", "-r", "--name-only", "HEAD", "--", *SCOPE).splitlines()
     deleted = [path for path in tracked if not (repo / path).exists()]
     return sorted(dict.fromkeys(present + deleted))
 
 
 def _staged_paths(repo: Path, allowed: list[str]) -> list[str]:
     # --no-renames reports a rename as a deletion plus an addition, so both endpoints are committed.
-    staged = _read(repo, "diff", "--cached", "--name-only", "--no-renames", "--", *records.TRACKS).splitlines()
+    staged = _read(repo, "diff", "--cached", "--name-only", "--no-renames", "--", *SCOPE).splitlines()
     return sorted(set(staged) & set(allowed))
 
 
@@ -183,32 +186,53 @@ def _verdict(repo: Path) -> str:
     try:
         problem = records.interrupted_git(repo) or off_main(repo)
         if problem is None:
-            return f"validate: {records.count_valid(len(records.scan(repo)))}"
+            count = records.count_valid(len(records.scan(repo)))
+            ontology.scan_published(repo)
+            return f"validate: {count}"
     except MemsyncError as error:
         problem = str(error)
     return f"validate: REFUSED, publish --yes would stop here: {problem}"
 
 
+def _unpushed(repo: Path) -> list[str]:
+    """Local commits `--yes` would push (evolve commits locally), with their diff; every commit when there is no origin/main."""
+    if not head(repo):
+        return []
+    if _git(repo, "rev-parse", "-q", "--verify", MERGE_REF, read_only=True).returncode == 0:
+        base, what = MERGE_REF, f"commits not on {MERGE_REF}"
+    else:
+        base, what = EMPTY_TREE, f"every commit (no {MERGE_REF} yet)"
+    log = _read(repo, "log", "--oneline", "HEAD" if base == EMPTY_TREE else f"{base}..HEAD").rstrip("\n")
+    if not log:
+        return [f"{what}: none"]
+    # Three dots: only this side's changes since the merge base, so a fetched remote commit does not show reversed.
+    span = ["HEAD"] if base == EMPTY_TREE else [f"{base}...HEAD"]
+    diff = _read(repo, "diff", "--no-color", *([base] if base == EMPTY_TREE else []), *span, "--", *SCOPE).rstrip("\n")
+    return [f"{what}, which --yes pushes:", log, "", f"their diff -- {' '.join(SCOPE)}:", diff or "(no changes in scope)", ""]
+
+
 def _review(repo: Path) -> str:
-    status = _read(repo, "status", "--short", "--", *records.TRACKS).rstrip("\n")
-    diff = _read(repo, "diff", "--no-color", "HEAD", "--", *records.TRACKS).rstrip("\n")
-    untracked = [p for p in _read(repo, "ls-files", "--others", "--exclude-standard", "--", *records.TRACKS).splitlines() if p]
+    status = _read(repo, "status", "--short", "--", *SCOPE).rstrip("\n")
+    diff = _read(repo, "diff", "--no-color", "HEAD", "--", *SCOPE).rstrip("\n")
+    untracked = [p for p in _read(repo, "ls-files", "--others", "--exclude-standard", "--", *SCOPE).splitlines() if p]
     parts = [
-        "review only: nothing has been committed, pushed or indexed",
+        "review only: this command has committed, pushed and indexed nothing",
         "",
         _verdict(repo),
         "",
         status or "(git status is clean)",
         "",
-        f"diff HEAD -- {' '.join(records.TRACKS)}:",
+        f"diff HEAD -- {' '.join(SCOPE)}:",
         diff or "(no tracked changes)",
+        "",
+        *_unpushed(repo),
     ]
     for path in untracked:
         try:
             body = (repo / path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             body = "(unreadable)"
-        parts += ["", f"untracked record {path}:", body.rstrip("\n")]
+        parts += ["", f"untracked file {path}:", body.rstrip("\n")]
     return "\n".join(parts) + "\n"
 
 
@@ -229,7 +253,7 @@ def publish(repo: Path, yes: bool, message_host: str, checkpoint: Callable[[str]
     refuse_probes(entries)
     mark("scanned")
     allowed = _publishable_paths(repo, entries)
-    in_index = set(_read(repo, "ls-files", "--", *records.TRACKS).splitlines())
+    in_index = set(_read(repo, "ls-files", "--", *SCOPE).splitlines())
     # A deletion that is already staged is in neither the tree nor the index, and `git add` rejects it.
     to_stage = [path for path in allowed if (repo / path).exists() or path in in_index]
     if to_stage:

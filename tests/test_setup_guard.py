@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SETUP = ROOT / "bin" / "setup-machine.sh"
+SETUP = ROOT / "memsync" / "bin" / "setup-machine.sh"
 STUB = """#!/bin/bash
 echo "$(basename "$0") $*" >> "$STUB_LOG"
 case "$(basename "$0") $1" in
@@ -34,7 +34,7 @@ class TrashGuardTest(unittest.TestCase):
             skill.parent.mkdir(parents=True)
             skill.write_text("skill for claude-code")
         env = {"HOME": str(home), "PATH": str(empty_path)}
-        proc = subprocess.run([sys.executable, str(ROOT / "bin" / "codex_setup_guard.py"), mode], env=env, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "codex_setup_guard.py"), mode], env=env, capture_output=True, text=True, timeout=60)
         return proc, copy
 
     def assert_named_stop(self, proc, copy):
@@ -63,7 +63,7 @@ class TrashGuardTest(unittest.TestCase):
                 skill = copy / "SKILL.md"
                 skill.chmod(0)
                 self.addCleanup(skill.chmod, 0o600)
-                proc = subprocess.run([sys.executable, str(ROOT / "bin" / "codex_setup_guard.py"), mode], env={"HOME": str(copy.parents[2]), "PATH": str(copy.parents[3] / "empty-path")}, capture_output=True, text=True, timeout=60)
+                proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "codex_setup_guard.py"), mode], env={"HOME": str(copy.parents[2]), "PATH": str(copy.parents[3] / "empty-path")}, capture_output=True, text=True, timeout=60)
                 self.assertNotIn("Traceback", proc.stderr)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertIn("inspect and remove it by hand", proc.stderr)
@@ -89,7 +89,7 @@ class DirectUrlTest(unittest.TestCase):
                     (stubs / name).write_text(STUB)
                     (stubs / name).chmod(0o755)
                 log = home / "stub.log"
-                env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_LOG": str(log), "STUB_HOME": str(home)}
+                env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_LOG": str(log), "STUB_HOME": str(home), "MEMSYNC_PYTHON": sys.executable}
                 proc = subprocess.run(["bash", str(SETUP)], env=env, capture_output=True, text=True, timeout=60)
                 self.assertNotIn("Traceback", proc.stderr)
                 self.assertIn(f"setup: {direct_url} records no memU commit", proc.stdout)
@@ -106,7 +106,7 @@ class ImportSwitchWordingTest(unittest.TestCase):
         (home / ".codex").mkdir(parents=True)
         if config_toml is not None:
             (home / ".codex" / "config.toml").write_text(config_toml)
-        proc = subprocess.run([sys.executable, str(ROOT / "bin" / "codex_setup_guard.py"), "import-copies"], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+        proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "codex_setup_guard.py"), "import-copies"], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertNotIn("is None", proc.stdout)
         return proc.stdout
@@ -134,7 +134,7 @@ class ResidueGuardTest(unittest.TestCase):
                 path.write_text("")
                 path.chmod(0)
                 self.addCleanup(path.chmod, 0o600)
-                proc = subprocess.run([sys.executable, str(ROOT / "bin" / "codex_setup_guard.py"), "guard"], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
+                proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "codex_setup_guard.py"), "guard"], env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60)
                 self.assertNotIn("Traceback", proc.stderr)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertIn(f"cannot read {path}", proc.stderr)
@@ -158,7 +158,7 @@ class ConfigEnvGuardTest(unittest.TestCase):
                 else:
                     config_env.write_bytes(config_env.read_text().encode("utf-16"))
                 env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-                proc = subprocess.run([sys.executable, str(ROOT / "bin" / "codex_setup_guard.py"), "guard"], env=env, capture_output=True, text=True, timeout=60)
+                proc = subprocess.run([sys.executable, str(ROOT / "memsync" / "bin" / "codex_setup_guard.py"), "guard"], env=env, capture_output=True, text=True, timeout=60)
                 self.assertNotIn("Traceback", proc.stderr)
                 self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
                 self.assertIn(f"setup: {config_env}", proc.stderr)

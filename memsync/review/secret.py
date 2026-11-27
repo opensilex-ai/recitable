@@ -1,4 +1,4 @@
-"""The Lark app secret, read from the login keychain (service orca-memory.lark, account = the app id).
+"""The Lark app secret, read from the login keychain (service silex-memory.lark, account = the app id).
 
 The read fails closed: no secret, no client. The secret is returned to the caller and never printed or logged
 (plan: Running code, Privacy and safety).
@@ -10,7 +10,7 @@ import subprocess
 
 from .. import EXIT_INVALID, MemsyncError
 
-SERVICE = "orca-memory.lark"
+SERVICE = "silex-memory.lark"
 SECURITY = "/usr/bin/security"
 NOT_FOUND = 44
 

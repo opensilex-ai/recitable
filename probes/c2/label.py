@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import common  # noqa: E402
-C2 = Path(os.path.expanduser("~/.memu/orca-c2"))
+C2 = Path(os.path.expanduser("~/.memu/silex-c2"))
 RECALL_SIZE = 20
 REJECT_SAMPLE = 30
 
@@ -229,9 +229,14 @@ def origin_turns(frozen: Path, tkey_of: dict[str, str], origin: dict) -> list[st
     return [text for _, text in kept_user_turns(turns, markers())]
 
 
-def full_text(entry: dict) -> str:
-    """A candidate's complete description and body, indented under its list number."""
-    return f"{entry['description']}\n{entry['body']}".replace("\n", "\n      ")
+def full_text(entry: dict, *, indent: bool = True) -> str:
+    """A complete review view, optionally indented under its list number."""
+    from typed_render import view
+    entry = view(entry)
+    text = entry["description"]
+    if entry["body"] or "typed" not in entry.get("arms", []):
+        text += "\n" + entry["body"]
+    return text.replace("\n", "\n      ") if indent else text
 
 
 def prefill_line(item: dict | None) -> str:
@@ -342,7 +347,7 @@ def cmd_confirm(c2: Path, ask: Callable[[str], str], show: Callable[[str], None]
     for n, entry in enumerate(accepts, start=1):
         if entry["key"] in done["candidates"]:
             continue
-        show("\n" + "=" * 72 + f"\naccept {n}/{len(accepts)}  [{entry['id']}]\n{entry['description']}\n{entry['body']}")
+        show("\n" + "=" * 72 + f"\naccept {n}/{len(accepts)}  [{entry['id']}]\n" + full_text(entry, indent=False))
         if entry["key"] in items:
             show(f"   model said: {prefill_line(items[entry['key']])}")
         for origin in entry["origins"]:
@@ -387,7 +392,7 @@ def cmd_confirm(c2: Path, ask: Callable[[str], str], show: Callable[[str], None]
         for n, entry in enumerate(sample, start=1):
             if (arm, entry["key"]) in answered:
                 continue
-            show("\n" + "=" * 72 + f"\nreject sample {n}/{len(sample)}  [{entry['id']}]\n{entry['description']}\n{entry['body']}")
+            show("\n" + "=" * 72 + f"\nreject sample {n}/{len(sample)}  [{entry['id']}]\n" + full_text(entry, indent=False))
             wrong = ask_choice(ask, show, "should this have been accepted? [y/n] ", {"y": True, "n": False})
             done["reject_sample"].append({"key": entry["key"], "arm": arm})
             if wrong and entry["key"] not in done["reject_wrong"]:

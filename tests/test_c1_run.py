@@ -114,12 +114,12 @@ def test_isolation_and_presence_stop_checks(tmp_path):
     (p["retrieve"]).mkdir(parents=True, exist_ok=True)
     foreign = p["retrieve"] / f"{cell.id}-1.json"
     foreign.write_text(json.dumps({"hits": [
-        {"description": "[orca-memory memory/orca-probe-c1-other-r01 @ abc · source: x]"}]}))
+        {"description": "[silex-memory memory/silex-probe-c1-other-r01 @ abc · source: x]"}]}))
     with pytest.raises(run.StopRun) as error:
         run.check_isolation(cell, p, events, [foreign])
     assert error.value.reason == "foreign-tag"
     foreign.write_text(json.dumps({"hits": [
-        {"description": "[orca-memory memory/orca-probe-c1-testnonce-r01 @ abc · source: x]"}]}))
+        {"description": "[silex-memory memory/silex-probe-c1-testnonce-r01 @ abc · source: x]"}]}))
     run.check_isolation(cell, p, events, [foreign])
 
     _write_stream(p["run"], cell.id, "/usr/local/bin/memu-claude-code retrieve x")
@@ -432,7 +432,7 @@ def test_failed_attempt_with_foreign_tag_stops_without_retry(tmp_path):
         calls.append(attempt)
         stdout_path.write_text('{"type":"result","subtype":"error","result":""}\\n')
         (p["retrieve"] / f"{cell.id}-a1-1.json").write_text(json.dumps({"hits": [
-            {"description": "[orca-memory memory/orca-probe-c1-other-r01 @ abc]"}]}))
+            {"description": "[silex-memory memory/silex-probe-c1-other-r01 @ abc]"}]}))
         return run.InvokeResult(1)
 
     with pytest.raises(run.StopRun) as error:

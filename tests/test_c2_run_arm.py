@@ -23,9 +23,22 @@ import judge  # noqa: E402
 import report  # noqa: E402
 import run_arm  # noqa: E402
 
+from memsync.capture import extract, server  # noqa: E402
+
 FIXTURE = ROOT / "tests" / "fixtures" / "c2" / "frozen"
 SENTINEL = "SENTINEL-c2-7f3a9e"
 SHARED = "prefers-trash-cleanup"
+
+
+@pytest.fixture(autouse=True)
+def restore_capture_modules():
+    """run_arm swaps functions on capture's modules for its process; put them back so later tests see the real ones."""
+    saved = {module: dict(vars(module)) for module in (extract, server)}
+    yield
+    for module, names in saved.items():
+        for name in set(vars(module)) - set(names):
+            delattr(module, name)
+        vars(module).update(names)
 
 
 def _tree(tmp_path: Path) -> Path:
@@ -324,6 +337,36 @@ def test_meta_records_prompt_sha_and_pins(tmp_path):
     assert len(meta["prompt_sha256"]) == 64
     assert meta["prompt_sha256"] == run_arm.extract.prompt_sha256()
     assert set(meta["pins"]) == {"recall_sha256", "allowlist_sha256", "manifest_sha256"}
+
+
+def test_typed_arm_uses_fake_model_and_records_typed_prompt_hash(tmp_path):
+    c2 = _tree(tmp_path)
+    assert "typed" in run_arm.ARMS
+    assert run_arm.PROMPT_TYPED == ROOT / "probes" / "c2" / "prompt-typed.txt"
+
+    result = _run(c2, "typed", tmp_path)
+
+    assert result["complete"] is True
+    assert result["pool"] > 0
+    assert (tmp_path / "calls-typed.jsonl").is_file()
+    assert (tmp_path / "calls-typed.jsonl").read_text().splitlines()
+    meta = common.read_json(c2 / "arm-typed" / "meta.json")
+    assert meta["arm"] == "typed"
+    assert meta["prompt"] == "typed"
+    assert meta["prompt_sha256"] == common.sha256_file(ROOT / "probes" / "c2" / "prompt-typed.txt")
+    assert run_arm.extract.PROMPT_PATH == run_arm.PROMPT_TYPED
+    assert meta["guard"] == "ok"
+    assert meta["pins"] == common.file_pins(c2)
+
+    # A subsequent existing arm must still select its original prompt.
+    assert _run(c2, "tight", tmp_path)["complete"] is True
+    tight_meta = common.read_json(c2 / "arm-tight" / "meta.json")
+    assert tight_meta["prompt"] == "tight"
+    assert tight_meta["prompt_sha256"] == common.sha256_file(run_arm.PROMPT_TIGHT)
+    assert _run(c2, "current-a", tmp_path)["complete"] is True
+    current_meta = common.read_json(c2 / "arm-current-a" / "meta.json")
+    assert current_meta["prompt"] == "current"
+    assert current_meta["prompt_sha256"] == common.sha256_file(run_arm.PROMPT_CURRENT)
 
 
 def test_arm_is_incomplete_when_a_run_code_is_nonzero(tmp_path, monkeypatch):

@@ -25,7 +25,7 @@ PROV = {"commit": "c0ffee", "code_identity": "id-1"}
 
 @pytest.fixture
 def c2(tmp_path, monkeypatch):
-    root = tmp_path / "orca-c2"
+    root = tmp_path / "silex-c2"
     shutil.copytree(FIXTURE, root / "frozen")
     (root / "allowlist.json").write_text(json.dumps({"tkeys": [INDEX["tkeys"]["tA"]]}))
     monkeypatch.setattr(judge, "prepare_codex_home", lambda c2_root: Path(c2_root) / "codex-home")

@@ -1,4 +1,4 @@
-"""Reserved orca-probe-* records never reach Git (I7), and probes serialize on bin/with_probe_lock.py."""
+"""Reserved silex-probe-* records never reach Git (I7), and probes serialize on probes/with_probe_lock.py."""
 
 import contextlib
 import os
@@ -9,10 +9,10 @@ import time
 import unittest
 from pathlib import Path
 
-from clirepo import ROOT, CliRepo, doc
+from clirepo import ROOT, CliRepo, command_for, doc
 from memsync import EXIT_INVALID, MemsyncError, gitsync, records
 
-PROBE_LOCK = ROOT / "bin" / "with_probe_lock.py"
+PROBE_LOCK = ROOT / "probes" / "with_probe_lock.py"
 
 
 def git_wrapper(directory: Path, log: Path) -> Path:
@@ -35,38 +35,38 @@ class PublishRefusalTest(unittest.TestCase):
         return self.log.read_text().splitlines() if self.log.exists() else []
 
     def test_publish_yes_refuses_before_staging_naming_the_record_and_the_forget_command(self):
-        self.r.write("orca-probe-smoke-1", doc(description="Probe", body="Tamarind."))
+        self.r.write("silex-probe-smoke-1", doc(description="Probe", body="Tamarind."))
         head = self.r.git("rev-parse", "HEAD").stdout
         self.log.unlink(missing_ok=True)
         result = self.r.memsync("publish", "--yes")
         self.assertEqual(result.returncode, EXIT_INVALID, result.stderr)
-        self.assertIn("memory/orca-probe-smoke-1", result.stderr)
-        self.assertIn("python3 -m memsync forget memory/orca-probe-smoke-1", result.stderr)
+        self.assertIn("memory/silex-probe-smoke-1", result.stderr)
+        self.assertIn(f"{command_for(self.r.repo)} forget memory/silex-probe-smoke-1", result.stderr)
         self.assertEqual(self.r.git("diff", "--cached", "--name-only").stdout, "")
         self.assertEqual(self.r.git("rev-parse", "HEAD").stdout, head)
         self.assertFalse(any(call.startswith("add ") or " add " in call for call in self.git_calls()), self.git_calls())
 
     def test_publish_without_yes_refuses_too(self):
-        self.r.write("orca-probe-canary-2", doc(description="Probe", body="Reply only CANARY."))
+        self.r.write("silex-probe-canary-2", doc(description="Probe", body="Reply only CANARY."))
         result = self.r.memsync("publish")
         self.assertEqual(result.returncode, EXIT_INVALID, result.stderr)
-        self.assertIn("memory/orca-probe-canary-2", result.stderr)
+        self.assertIn("memory/silex-probe-canary-2", result.stderr)
         self.assertNotIn("review only", result.stdout)
 
     def test_record_left_by_a_killed_probe_still_refuses(self):
-        probe = subprocess.Popen([sys.executable, "-m", "memsync", "remember", "memory/orca-probe-smoke-9", "--description", "Probe", "--source", "probe"], cwd=self.r.repo, env=self.r.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        probe = subprocess.Popen([sys.executable, "-m", "memsync", "remember", "memory/silex-probe-smoke-9", "--description", "Probe", "--source", "probe"], cwd=self.r.repo, env=self.r.env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         probe.communicate(b"Tamarind.")
         self.assertEqual(probe.returncode, 0)
-        self.assertTrue((self.r.repo / "memory" / "orca-probe-smoke-9.md").exists())
+        self.assertTrue((self.r.repo / "memory" / "silex-probe-smoke-9.md").exists())
         result = self.r.memsync("publish", "--yes")
         self.assertEqual(result.returncode, EXIT_INVALID)
-        self.assertIn("memory/orca-probe-smoke-9", result.stderr)
+        self.assertIn("memory/silex-probe-smoke-9", result.stderr)
 
     def test_skill_track_probe_is_refused_as_well(self):
-        self.r.write("orca-probe-x", doc(description="Probe skill", body="# body"), track="skill")
+        self.r.write("silex-probe-x", doc(description="Probe skill", body="# body"), track="skill")
         result = self.r.memsync("publish", "--yes")
         self.assertEqual(result.returncode, EXIT_INVALID)
-        self.assertIn("skill/orca-probe-x", result.stderr)
+        self.assertIn("skill/silex-probe-x", result.stderr)
 
 
 class CheckpointTest(unittest.TestCase):
@@ -87,7 +87,7 @@ class CheckpointTest(unittest.TestCase):
     def inject_at(self, point):
         def checkpoint(name):
             if name == point:
-                self.r.write("orca-probe-late", doc(description="Probe", body="Late."))
+                self.r.write("silex-probe-late", doc(description="Probe", body="Late."))
 
         return checkpoint
 
@@ -96,7 +96,7 @@ class CheckpointTest(unittest.TestCase):
         with self.assertRaises(MemsyncError) as caught:
             gitsync.publish(self.r.repo, True, "host", checkpoint=self.inject_at("cleared"))
         self.assertEqual(caught.exception.code, EXIT_INVALID)
-        self.assertIn("memory/orca-probe-late", str(caught.exception))
+        self.assertIn("memory/silex-probe-late", str(caught.exception))
         self.assertEqual(self.r.git("diff", "--cached", "--name-only").stdout, "")
         self.assertEqual(self.r.git("log", "--oneline").stdout.count("\n"), 1)
 
@@ -108,7 +108,7 @@ class CheckpointTest(unittest.TestCase):
             gitsync.publish(self.r.repo, True, "host", checkpoint=self.inject_at("cleared"))
         finally:
             gitsync.refuse_probes = original
-        self.assertIn("memory/orca-probe-late.md", self.r.git("show", "--name-only", "--format=", "HEAD").stdout)
+        self.assertIn("memory/silex-probe-late.md", self.r.git("show", "--name-only", "--format=", "HEAD").stdout)
 
     def test_probe_created_after_the_scan_is_not_staged_and_publish_succeeds(self):
         """A staging-snapshot check, not a refusal: a record scan did not see is never staged."""
@@ -117,8 +117,8 @@ class CheckpointTest(unittest.TestCase):
         self.assertIn("committed memory/tea", summary)
         shown = self.r.git("show", "--name-only", "--format=", "HEAD").stdout
         self.assertIn("memory/tea.md", shown)
-        self.assertNotIn("orca-probe-late", shown)
-        self.assertTrue((self.r.repo / "memory" / "orca-probe-late.md").exists())
+        self.assertNotIn("silex-probe-late", shown)
+        self.assertTrue((self.r.repo / "memory" / "silex-probe-late.md").exists())
         self.assertEqual(self.r.git("diff", "--cached", "--name-only").stdout, "")
 
 

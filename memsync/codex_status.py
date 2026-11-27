@@ -14,21 +14,28 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import MemsyncError, embedding, index, records
+from . import PACKAGE, MemsyncError, command, embedding, index, records
+
+BLOCK_TEMPLATE = PACKAGE / "config" / "codex-block.md"
 from . import codex as cx
 
 SELF_CHECK_TIMEOUT = 40
-GATE_CATEGORIES = {
-    "current-missing": "current missing or dangling",
-    "index-outside": "index outside the state directory or reached through a symlink",
-    "manifest-unreadable": "structure: manifest missing or unreadable",
-    "no-fingerprint": "no embedding fingerprint or memU commit in the manifest; run: python3 -m memsync rebuild --force",
-    "index-other-memu": "built by another memU version; run: python3 -m memsync rebuild --force",
-    "embedding-disagree": "index and hook settings disagree on the embedding model",
-    "memu-changed": "the memU installation changed since setup; rerun bin/setup-machine.sh",
-    "db-empty": "structure: database missing or empty",
-    "db-tables": "structure: database lacks memU's tables",
-}
+
+
+def gate_categories() -> dict[str, str]:
+    """A `GateFailure` key to the line `status` prints for it. A function, so each line names this install's command."""
+    run = command()
+    return {
+        "current-missing": "current missing or dangling",
+        "index-outside": "index outside the state directory or reached through a symlink",
+        "manifest-unreadable": "structure: manifest missing or unreadable",
+        "no-fingerprint": f"no embedding fingerprint or memU commit in the manifest; run: {run} rebuild --force",
+        "index-other-memu": f"built by another memU version; run: {run} rebuild --force",
+        "embedding-disagree": "index and hook settings disagree on the embedding model",
+        "memu-changed": f"the memU installation changed since setup; run: {run} setup",
+        "db-empty": "structure: database missing or empty",
+        "db-tables": "structure: database lacks memU's tables",
+    }
 
 
 @dataclass
@@ -87,7 +94,7 @@ def structure_category(hook, settings, memu_env, generation: Path, dim_hint: int
         hook.gate(settings, memu_env, generation)
     except hook.GateFailure as failure:
         if failure.key != "db-structure":
-            return GATE_CATEGORIES.get(failure.key, failure.key)
+            return gate_categories().get(failure.key, failure.key)
         try:
             manifest = hook.parse_manifest(json.loads((generation / "manifest.json").read_text(encoding="utf-8")))
             with hook.open_readonly(generation / "memu.sqlite3") as conn:
@@ -114,7 +121,7 @@ def check_context_limit(report: Report, version: Path, entry: dict) -> None:
         report.ok("context limit", f"additionalContextLimit {limit} covers the {needed} the installed hook can emit")
 
 
-def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out: Report | None = None) -> Report:
+def run(state: Path, store: Path, home: Path, codex_home: Path, out: Report | None = None) -> Report:
     report = out or Report()
     installed_json = home / ".memu" / "codex-hook" / "installed.json"
     record = None
@@ -153,20 +160,18 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
     hook = cx.hook_module()
     if record is None:
         report.warn("install", "incomplete; rerun setup")
-    repo_path = Path(record["repo"]) if record and isinstance(record.get("repo"), str) else repo
     if agents_unreadable:
         pass
     elif block is None:
         report.fail("block", f"missing from {agents_md} (entry without block); rerun setup")
     else:
-        template = repo / "config" / "codex-block.md"
         try:
-            expected = block_module.rendered(str(template), str(repo_path))
+            expected = block_module.rendered(str(BLOCK_TEMPLATE), command())
         except OSError as error:
-            report.fail("block", f"template unreadable: {template} ({error.strerror or error})")
+            report.fail("block", f"template unreadable: {BLOCK_TEMPLATE} ({error.strerror or error})")
         else:
             if block != expected:
-                report.fail("block", "differs from config/codex-block.md; rerun setup")
+                report.fail("block", "differs from memsync/config/codex-block.md; rerun setup")
             else:
                 report.ok("block", "ok")
     found, unreadable = cx.residue(codex_home)
@@ -176,12 +181,12 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
         report.fail("memU residue", f"unknown: {path} unreadable ({reason}); fix its permissions")
     codex = cx.find_codex(record.get("codex") if record else None)
     if entry is None:
-        report.fail("entry", "no orca-memory hook in config.toml (block without entry); rerun setup")
+        report.fail("entry", "no silex-memory hook in config.toml (block without entry); rerun setup")
         return report
-    command = entry.get("command", "")
-    version = cx.version_dir_of(command)
+    entry_command = entry.get("command", "")
+    version = cx.version_dir_of(entry_command)
     if version is None or not version.is_dir():
-        report.fail("entry", f"version directory missing for command {command!r}; rerun setup")
+        report.fail("entry", f"version directory missing for command {entry_command!r}; rerun setup")
         return report
     report.ok("entry", f"group {group_index}, version {version.name}")
     if entry.get("async"):
@@ -197,7 +202,7 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
     except (OSError, ValueError) as error:
         report.fail("version files", f"unreadable: {error}")
         return report
-    python = record.get("python") if record else cx.interpreter_of(command)
+    python = record.get("python") if record else cx.interpreter_of(entry_command)
     try:
         runs = subprocess.run([python, "-I", "-c", "pass"], capture_output=True, timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -251,11 +256,11 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
         if listing is not None:
             ours = cx.our_entries(listing)
             if len(ours) != 1:
-                report.fail("hooks/list", f"{len(ours)} orca-memory entries loaded, expected 1; rerun setup")
+                report.fail("hooks/list", f"{len(ours)} silex-memory entries loaded, expected 1; rerun setup")
             else:
                 item = ours[0]
                 problems = [w for w in cx.listing_warnings(listing) if str(version) in w] + cx.listing_errors(listing)
-                if item.get("trustStatus") != "trusted" or item.get("source") != "user" or item.get("async") is not False or item.get("command") != command or problems:
+                if item.get("trustStatus") != "trusted" or item.get("source") != "user" or item.get("async") is not False or item.get("command") != entry_command or problems:
                     report.fail("hooks/list", f"trust {item.get('trustStatus')}, source {item.get('source')}, async {item.get('async')}, key {item.get('key')}, problems {problems}; rerun setup to re-trust")
                 else:
                     report.ok("hooks/list", f"trusted, key {item.get('key', '').rsplit(':', 2)[-2:]}")
@@ -305,7 +310,7 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
     if manifest is None:
         report.fail("fingerprint", "no readable current manifest")
     elif manifest.fingerprint is None or manifest.memu_commit is None:
-        report.fail("fingerprint", "manifest records no embedding fingerprint or memU commit; run: python3 -m memsync rebuild --force")
+        report.fail("fingerprint", f"manifest records no embedding fingerprint or memU commit; run: {command()} rebuild --force")
     else:
         try:
             live = embedding.fingerprint(config) if config else None
@@ -314,11 +319,11 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
             report.fail("fingerprint", f"embedding endpoint unreachable or unconfigured: {error}")
         if live is not None:
             if live != manifest.fingerprint:
-                report.fail("fingerprint", f"index {manifest.fingerprint.model} dim {manifest.fingerprint.dim} probe {manifest.fingerprint.probe_sha256[:12]} differs from the live endpoint ({live.model} dim {live.dim} probe {live.probe_sha256[:12]}); run: python3 -m memsync rebuild --force")
+                report.fail("fingerprint", f"index {manifest.fingerprint.model} dim {manifest.fingerprint.dim} probe {manifest.fingerprint.probe_sha256[:12]} differs from the live endpoint ({live.model} dim {live.dim} probe {live.probe_sha256[:12]}); run: {command()} rebuild --force")
             else:
                 report.ok("fingerprint", f"matches the live endpoint (dim {live.dim})")
         if manifest.memu_commit != installed_commit:
-            report.fail("index memU commit", f"index built by {manifest.memu_commit}, installed {installed_commit}; run: python3 -m memsync rebuild --force")
+            report.fail("index memU commit", f"index built by {manifest.memu_commit}, installed {installed_commit}; run: {command()} rebuild --force")
     stale = False
     unreadable = False
     entries: list[records.Entry] = []
@@ -331,14 +336,14 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
     if unreadable:
         report.fail("index", "unknown (records unreadable)")
     elif stale:
-        report.fail("index", "stale: the manifest's record digest differs from the tree; run: python3 -m memsync rebuild")
-    probes = [e.record.key for e in entries if e.record.name.startswith("orca-probe-")]
+        report.fail("index", f"stale: the manifest's record digest differs from the tree; run: {command()} rebuild")
+    probes = [e.record.key for e in entries if e.record.name.startswith("silex-probe-")]
     if probes:
-        report.warn("probe records", "; ".join(f"python3 -m memsync forget {key}" for key in probes))
+        report.warn("probe records", "; ".join(f"{command()} forget {key}" for key in probes))
     try:
         generation = hook.resolve_current(settings)
     except hook.GateFailure as failure:
-        report.fail("index", GATE_CATEGORIES[failure.key])
+        report.fail("index", gate_categories()[failure.key])
         report.fail("retrieval", "not run")
         return report
     category = structure_category(hook, settings, memu_env, generation, None)
@@ -357,7 +362,7 @@ def run(state: Path, repo: Path, store: Path, home: Path, codex_home: Path, out:
         report.ok("index", "ok")
     try:
         proc = subprocess.run(
-            [settings.python, "-I", str(version / "codex_prompt_hook.py"), "orca-memory-self-check", str(generation)],
+            [settings.python, "-I", str(version / "codex_prompt_hook.py"), "silex-memory-self-check", str(generation)],
             env={"HOME": str(home), "PATH": settings.child_path},
             capture_output=True,
             timeout=SELF_CHECK_TIMEOUT,

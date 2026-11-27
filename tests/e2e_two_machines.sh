@@ -21,7 +21,7 @@ export MEMU_MEMORY_MODE=local MEMU_EMBED_PROVIDER=openai MEMU_EMBED_MODEL=nomic-
 export MEMSYNC_MEMU="$BIN/memu"
 
 git init -q --bare "$T/remote.git"
-mkdir "$T/seed" && cp -R "$REPO/memsync" "$T/seed/" && mkdir "$T/seed/config" && cp "$REPO/config/memu_schema.json" "$T/seed/config/"
+mkdir "$T/seed" && cp -R "$REPO/memsync" "$T/seed/" && mkdir "$T/seed/config" && cp "$REPO/memsync/config/memu_schema.json" "$T/seed/config/"
 find "$T/seed" -name __pycache__ -prune -exec rm -rf {} +
 git -C "$T/seed" init -q && git -C "$T/seed" add -A && git -C "$T/seed" commit -q -m seed
 git -C "$T/seed" push -q "$T/remote.git" HEAD:main
@@ -31,7 +31,7 @@ for m in A B; do git clone -q "$T/remote.git" "$T/$m"; mkdir -p "$T/$m-home"; do
 config_env() {
   mkdir -p "$T/$1-home/.memu"
   printf 'MEMU_MEMORY_MODE=local\nMEMU_DB=%s\nMEMU_EMBED_PROVIDER=openai\nMEMU_BASE_URL=%s\nMEMU_EMBED_MODEL=nomic-embed-text\nMEMU_API_KEY=local\nMEMU_TELEMETRY=0\n' \
-    "$T/$1-home/.memu/orca/current/memu.sqlite3" "$2" > "$T/$1-home/.memu/config.env"
+    "$T/$1-home/.memu/silex/current/memu.sqlite3" "$2" > "$T/$1-home/.memu/config.env"
 }
 # ms <machine> [embed-url] -- memsync args...
 ms() {
@@ -42,7 +42,7 @@ ms() {
   (cd "$T/$m" && HOME="$T/$m-home" MEMU_BASE_URL="$embed" python3 -m memsync "$@")
 }
 retrieve() {
-  (cd "$T/$1" && HOME="$T/$1-home" MEMU_BASE_URL=${RETRIEVE_EMBED:-$GOOD_EMBED} MEMU_DB="$T/$1-home/.memu/orca/current/memu.sqlite3" \
+  (cd "$T/$1" && HOME="$T/$1-home" MEMU_BASE_URL=${RETRIEVE_EMBED:-$GOOD_EMBED} MEMU_DB="$T/$1-home/.memu/silex/current/memu.sqlite3" \
     "$BIN/memu-claude-code" retrieve "$2")
 }
 # tag_state <machine> <query> <tag>: 0 found, 1 retrieval succeeded without it, 2 retrieval failed or returned no JSON.
@@ -58,9 +58,9 @@ sys.exit(0 if any(sys.argv[1] in x.get("description","") for x in h) else 1)' "$
 }
 has_tag() { tag_state "$@"; }
 lacks_tag() { tag_state "$@"; [ $? = 1 ]; }
-current() { readlink "$T/$1-home/.memu/orca/current"; }
+current() { readlink "$T/$1-home/.memu/silex/current"; }
 sha() { git -C "$T/$1" log -1 --format=%h -- "$2"; }
-indexed() { python3 -c 'import json,sys;m=json.load(open(sys.argv[1]));sys.exit(0 if [sys.argv[2],sys.argv[3]] in m["records"] else 1)' "$T/$1-home/.memu/orca/current/manifest.json" "$2" "$3"; }
+indexed() { python3 -c 'import json,sys;m=json.load(open(sys.argv[1]));sys.exit(0 if [sys.argv[2],sys.argv[3]] in m["records"] else 1)' "$T/$1-home/.memu/silex/current/manifest.json" "$2" "$3"; }
 
 ms A -- init --store "$T/A" >/dev/null
 check "A init exits 0" '[ $? = 0 ]'
@@ -74,12 +74,12 @@ ms A -- publish --yes > "$T/out" 2>&1; check "A publish exits 0" '[ $? = 0 ]'
 check "remote has the record" 'git -C "$T/remote.git" cat-file -e main:memory/e2e-fruit.md'
 ms B -- pull > "$T/out" 2>&1; check "B pull exits 0" '[ $? = 0 ]'
 SHA=$(sha A memory/e2e-fruit.md)
-check "B retrieves A's record with tag @ $SHA" 'has_tag B "what is my favourite fruit" "[orca-memory memory/e2e-fruit @ $SHA · source: machine-a e2e]"'
-check "A's own index carries the committed sha after publish" 'has_tag A "what is my favourite fruit" "[orca-memory memory/e2e-fruit @ $SHA"'
+check "B retrieves A's record with tag @ $SHA" 'has_tag B "what is my favourite fruit" "[silex-memory memory/e2e-fruit @ $SHA · source: machine-a e2e]"'
+check "A's own index carries the committed sha after publish" 'has_tag A "what is my favourite fruit" "[silex-memory memory/e2e-fruit @ $SHA"'
 
 echo "== S0 the absence checks can fail (A has an index now)"
-check "lacks_tag fails when retrieval is broken" '! RETRIEVE_EMBED=$DEAD_EMBED lacks_tag A "anything" "[orca-memory memory/none"'
-check "has_tag fails for a tag that is not there" '! has_tag A "anything" "[orca-memory memory/none"'
+check "lacks_tag fails when retrieval is broken" '! RETRIEVE_EMBED=$DEAD_EMBED lacks_tag A "anything" "[silex-memory memory/none"'
+check "has_tag fails for a tag that is not there" '! has_tag A "anything" "[silex-memory memory/none"'
 
 echo "== S2 conflict"
 echo "Fig is my favourite fruit." | ms A -- remember memory/e2e-fruit --description "Favourite fruit" --source "machine-a e2e" > /dev/null 2>&1
@@ -98,7 +98,7 @@ git -C "$T/B" reset -q --hard origin/main && ms B -- pull > /dev/null 2>&1
 echo "== S3 forget propagates"
 ms A -- forget memory/e2e-fruit > /dev/null 2>&1; ms A -- publish --yes > /dev/null 2>&1
 ms B -- pull > /dev/null 2>&1; check "B pull exits 0" '[ $? = 0 ]'
-check "B no longer retrieves the forgotten record" 'lacks_tag B "what is my favourite fruit" "[orca-memory memory/e2e-fruit"'
+check "B no longer retrieves the forgotten record" 'lacks_tag B "what is my favourite fruit" "[silex-memory memory/e2e-fruit"'
 
 echo "== S4 offline"
 B_TARGET=$(current B)
@@ -126,7 +126,7 @@ ms B "$DEAD_EMBED" -- pull > "$T/out" 2>&1; rc=$?
 check "pull with embeddings down exits 5 after merging" '[ $rc = 5 ] && git -C "$T/B" cat-file -e HEAD:memory/e2e-tea2.md'
 check "pull failure shows STALE" 'grep -q "^STALE:" "$T/out"'
 ms B -- pull > /dev/null 2>&1; rc=$?
-check "rerun pull converges" '[ $rc = 0 ] && has_tag B "favourite tea" "[orca-memory memory/e2e-tea2"'
+check "rerun pull converges" '[ $rc = 0 ] && has_tag B "favourite tea" "[silex-memory memory/e2e-tea2"'
 
 echo "== S6 crashes converge"
 config_env A "$GOOD_EMBED"
@@ -134,11 +134,11 @@ echo "Kyoto is my favourite city." | (cd "$T/A" && HOME="$T/A-home" MEMU_BASE_UR
   python3 -m memsync remember memory/e2e-city --description "Favourite city" --source "machine-a e2e") > /dev/null 2>&1; rc=$?
 check "remember killed after the source write (137)" '[ $rc = 137 ] && [ -e "$T/A/memory/e2e-city.md" ] && ! indexed A memory e2e-city'
 echo "Kyoto is my favourite city." | ms A -- remember memory/e2e-city --description "Favourite city" --source "machine-a e2e" > /dev/null 2>&1
-check "rerun remember converges and retrieves" 'has_tag A "favourite city" "[orca-memory memory/e2e-city"'
+check "rerun remember converges and retrieves" 'has_tag A "favourite city" "[silex-memory memory/e2e-city"'
 (cd "$T/A" && HOME="$T/A-home" MEMU_BASE_URL=$GOOD_EMBED MEMSYNC_CRASH_AT=after-source-write python3 -m memsync forget memory/e2e-city) > /dev/null 2>&1; rc=$?
 check "forget killed after the source write (137)" '[ $rc = 137 ] && [ ! -e "$T/A/memory/e2e-city.md" ] && indexed A memory e2e-city'
 ms A -- forget memory/e2e-city > /dev/null 2>&1; rc=$?
-check "rerun forget converges" '[ $rc = 0 ] && lacks_tag A "favourite city" "[orca-memory memory/e2e-city"'
+check "rerun forget converges" '[ $rc = 0 ] && lacks_tag A "favourite city" "[silex-memory memory/e2e-city"'
 echo "Green tea." | ms A -- remember memory/e2e-tea2 --description "Favourite tea" --source "machine-a e2e" > /dev/null 2>&1
 ms A -- publish --yes > /dev/null 2>&1
 printf -- '---\ndescription: Favourite tea\nsource: machine-b e2e\n---\nBlack tea.\n' > "$T/B/memory/e2e-tea2.md"

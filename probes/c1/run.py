@@ -124,7 +124,7 @@ def ordered(cells: list[Cell], seed: int = DEFAULT_SEED) -> list[Cell]:
 
 def paths(nonce: str) -> dict[str, Path]:
     validate_nonce(nonce)
-    root = Path(os.environ.get("C1_ROOT", "~/.memu/orca-c1")).expanduser()
+    root = Path(os.environ.get("C1_ROOT", "~/.memu/silex-c1")).expanduser()
     run = root / f"run-{nonce}"
     return {
         "root": root,
@@ -316,7 +316,7 @@ def check_isolation(cell: Cell, p: dict[str, Path], events: list[dict], new_file
     nonce = os.environ.get("C1_NONCE", "")
     if not nonce and p["run"].name.startswith("run-"):
         nonce = p["run"].name[4:]
-    prefix = f"memory/orca-probe-c1-{nonce}-"
+    prefix = f"memory/silex-probe-c1-{nonce}-"
     for path in new_files:
         for tag in score.retrieve_tags(path):
             if not tag.startswith(prefix):

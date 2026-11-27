@@ -1,6 +1,6 @@
 """T6: the capture agent, its pinned bundle, and the run that refuses a modified one (plan: Automation).
 
-Every install goes to a temporary HOME and the launchctl recorder names in ORCA_MEMORY_LAUNCHCTL, so no test touches
+Every install goes to a temporary HOME and the launchctl recorder names in SILEX_MEMORY_LAUNCHCTL, so no test touches
 the real launchd or the real ~/Library/LaunchAgents. The launchd command itself is run for real only from the installed
 bundle, with the real memU interpreter, a temporary HOME, a free port and a fake ollama that exits at once, so the run
 ends with FAIL start before any model or transcript is involved.
@@ -9,6 +9,7 @@ ends with FAIL start before any model or transcript is involved.
 import json
 import hashlib
 import os
+import fcntl
 import time
 import plistlib
 import shutil
@@ -21,10 +22,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-INSTALLER = ROOT / "bin" / "install_capture_agent.py"
-SETUP = ROOT / "bin" / "setup-machine.sh"
+INSTALLER = ROOT / "memsync" / "bin" / "install_capture_agent.py"
+SETUP = ROOT / "memsync" / "bin" / "setup-machine.sh"
 BUNDLED = ("capture_run.py", "capture_extract.py", "capture_server_guard.py")
-LABEL = "ai.opensilex.orca-memory.capture"
+LABEL = "ai.opensilex.silex-memory.capture"
 MEMU_PYTHON = Path.home() / ".local/share/uv/tools/memu-cli/bin/python"
 
 
@@ -52,6 +53,18 @@ def free_port() -> int:
 from memsync.capture import state  # noqa: E402
 
 
+# Records every call; `print` answers as launchd does for a job it no longer knows (exit 113, measured), or exits
+# FAKE_PRINT_EXIT to stand for a job still loaded (0) or an unknown state (112).
+RECORDER = """#!/bin/bash
+printf "%s\\n" "$*" >> "$RECORD"
+if [ "$1" = print ]; then
+  code=${FAKE_PRINT_EXIT:-113}
+  [ "$code" = 113 ] && printf 'Bad request.\\nCould not find service "%s" in domain for user gui: 501\\n' "${2##*/}" >&2
+  exit "$code"
+fi
+"""
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -61,7 +74,7 @@ class Base(unittest.TestCase):
         (self.store / ".git").mkdir(parents=True)
         self.home = self.base / "home"
         self.home.mkdir()
-        self.state = self.base / "orca"
+        self.state = self.base / "silex"
         self.state.mkdir()
         (self.state / "store.json").write_text(json.dumps({"path": str(self.store)}))
         self.record = self.base / "launchctl.log"
@@ -83,22 +96,19 @@ class Base(unittest.TestCase):
     def make_repo(self) -> Path:
         repo = self.base / "repo"
         shutil.copytree(ROOT / "memsync", repo / "memsync", ignore=shutil.ignore_patterns("__pycache__"))
-        (repo / "bin").mkdir()
-        for name in BUNDLED:
-            shutil.copy2(ROOT / "bin" / name, repo / "bin" / name)
         return repo
 
     def make_recorder(self) -> Path:
         script = self.base / "launchctl"
-        script.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$RECORD"\n')
+        script.write_text(RECORDER)
         script.chmod(0o755)
         return script
 
     def env(self) -> dict:
-        return {
+        return {**({"FAKE_PRINT_EXIT": self.print_exit} if getattr(self, "print_exit", None) else {}),
             "HOME": str(self.home),
             "MEMSYNC_STATE": str(self.state),
-            "ORCA_MEMORY_LAUNCHCTL": str(self.launchctl),
+            "SILEX_MEMORY_LAUNCHCTL": str(self.launchctl),
             "RECORD": str(self.record),
             "PATH": os.environ.get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
         }
@@ -136,7 +146,7 @@ class Base(unittest.TestCase):
                 "--ollama-home", str(self.base / "ollama-home")]
 
     def run_capture(self, bundle: Path, interpreter: str | None = None) -> subprocess.CompletedProcess:
-        return subprocess.run([interpreter or self.interpreter, "-I", "-B", str(bundle / "bin" / "capture_run.py"),
+        return subprocess.run([interpreter or self.interpreter, "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"),
                                "--quiet"], env={"HOME": str(self.home)}, cwd=str(bundle),
                               capture_output=True, text=True, timeout=180)
 
@@ -145,6 +155,16 @@ class Base(unittest.TestCase):
 
 
 class BundleTest(Base):
+    def test_a_foreign_plist_under_our_label_is_left_alone(self):
+        self.plist.parent.mkdir(parents=True)
+        foreign = plistlib.dumps({"Label": LABEL, "ProgramArguments": ["/bin/sh", "-c", "true"]})
+        self.plist.write_bytes(foreign)
+        proc = self.run_install(ok=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("is not ours", proc.stderr)
+        self.assertEqual(self.plist.read_bytes(), foreign)
+        self.assertFalse(any(c.startswith(("bootout", "bootstrap")) for c in self.calls()), self.calls())
+
     def test_a_bundle_cannot_write_the_store_or_the_checkout_it_was_copied_from(self):
         from memsync.capture import confine
 
@@ -177,7 +197,7 @@ class BundleTest(Base):
         self.assertIn("memsync/capture/prompt.txt", rels)
         self.assertIn("memsync/capture/state.py", rels)
         for rel in BUNDLED:
-            self.assertIn(f"bin/{rel}", rels)
+            self.assertIn(f"memsync/bin/{rel}", rels)
         self.assertEqual(sorted(p.relative_to(bundle).as_posix() for p in bundle.rglob("*") if p.is_file()),
                          sorted(rels | {"settings.json"}))
         for dirpath, _dirnames, filenames in os.walk(bundle):
@@ -189,7 +209,7 @@ class BundleTest(Base):
         data = plistlib.loads(self.plist.read_bytes())
         self.assertEqual(data["Label"], LABEL)
         self.assertEqual(data["ProgramArguments"],
-                         [self.interpreter, "-I", "-B", str(bundle / "bin" / "capture_run.py"), "--quiet"])
+                         [self.interpreter, "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"])
         self.assertEqual(data["WorkingDirectory"], str(bundle))
         self.assertNotIn("EnvironmentVariables", data)
         self.assertEqual(data["StartInterval"], 3600)
@@ -199,7 +219,7 @@ class BundleTest(Base):
         self.assertEqual(data["StandardErrorPath"], "/dev/null")
         self.assertIs(data["RunAtLoad"], False)
         target = f"gui/{os.getuid()}/{LABEL}"
-        self.assertEqual(self.calls(), [f"bootout {target}", f"bootstrap gui/{os.getuid()} {self.plist}"])
+        self.assertEqual(self.calls(), [f"print {target}", f"bootout {target}", f"bootstrap gui/{os.getuid()} {self.plist}"])
 
     def test_bundle_settings_name_a_store_distinct_from_the_source_checkout(self):
         self.run_install()
@@ -259,7 +279,58 @@ class BundleTest(Base):
         self.run_install("--remove")
         self.assertFalse(self.plist.exists())
         self.assertEqual(self.bundles(), [bundle])
-        self.assertEqual(self.calls()[before:], [f"bootout gui/{os.getuid()}/{LABEL}"])
+        self.assertEqual(self.calls()[before:], [f"bootout gui/{os.getuid()}/{LABEL}", f"print gui/{os.getuid()}/{LABEL}"])
+
+    def test_remove_keeps_the_plist_when_the_job_is_still_loaded_or_its_state_unknown(self):
+        self.run_install()
+        for code in ("0", "112"):
+            self.print_exit = code
+            proc = self.run_install("--remove", ok=False)
+            self.assertEqual(proc.returncode, 1, code)
+            self.assertIn("may still be loaded", proc.stderr)
+            self.assertTrue(self.plist.exists(), f"the plist went although print exited {code}")
+            self.assertEqual(len(self.bundles()), 1)
+
+    def test_a_direct_run_waits_for_memsync_lock(self):
+        lock = open(self.state / "memsync.lock", "a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        proc = subprocess.Popen([sys.executable, str(INSTALLER), "--repo", str(self.repo), "--state", str(self.state),
+                                 "--interpreter", self.interpreter], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(2)
+        self.assertIsNone(proc.poll(), "the installer did not wait for memsync.lock")
+        self.assertFalse(self.plist.exists(), "the installer wrote its plist while uninstall held memsync.lock")
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+        out, err = proc.communicate(timeout=180)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertTrue(self.plist.exists())
+
+    def test_remove_without_a_plist_boots_nothing_out(self):
+        before = len(self.calls())
+        proc = self.run_install("--remove")
+        self.assertIn("no plist", proc.stdout)
+        self.assertEqual([c for c in self.calls()[before:] if c.startswith("bootout")], [], "a label with no plist was booted out")
+
+    def test_remove_leaves_a_plist_whose_program_is_not_the_runner(self):
+        self.run_install()
+        data = plistlib.loads(self.plist.read_bytes())
+        data["ProgramArguments"][3] = str(Path(data["ProgramArguments"][3]).with_name("other.py"))
+        self.plist.write_bytes(plistlib.dumps(data))
+        before = len(self.calls())
+        proc = self.run_install("--remove", ok=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("is not ours", proc.stderr)
+        self.assertEqual(self.calls()[before:], [])
+
+    def test_remove_leaves_a_same_label_plist_that_runs_another_program_unbooted(self):
+        self.plist.parent.mkdir(parents=True)
+        self.plist.write_bytes(plistlib.dumps({"Label": LABEL, "ProgramArguments": ["/usr/bin/python3", "/tmp/someone-else.py"]}))
+        before = len(self.calls())
+        proc = self.run_install("--remove", ok=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("is not ours", proc.stderr)
+        self.assertTrue(self.plist.exists())
+        self.assertEqual(self.calls()[before:], [], "a foreign job was booted out")
 
     @unittest.skipUnless(MEMU_PYTHON.exists(), "the real memU interpreter is not installed")
     def test_the_plist_command_runs_the_bundle_twice_without_bytecode_or_a_refusal(self):
@@ -344,10 +415,23 @@ class BundleTest(Base):
     def assert_refused(self, bundle: Path) -> None:
         log = self.state / "capture" / "agent.log"
         log.unlink(missing_ok=True)
-        proc = subprocess.run([sys.executable, "-I", "-B", str(bundle / "bin" / "capture_run.py"), "--quiet"],
+        proc = subprocess.run([sys.executable, "-I", "-B", str(bundle / "memsync" / "bin" / "capture_run.py"), "--quiet"],
                               env={"HOME": str(self.home)}, capture_output=True, text=True, timeout=120)
         self.assertEqual(proc.returncode, 2, (proc.returncode, proc.stdout, proc.stderr))
         self.assertEqual(log.read_text().splitlines(), ["capture: FAIL modified-bundle"])
+
+
+class ExcludeBundleTest(Base):
+    def test_an_installed_bundle_refuses_to_run_with_a_malformed_exclusion_file(self):
+        from memsync import EXIT_INVALID
+
+        self.run_install()
+        (self.state / "capture-exclude").write_text("/work/ok\nnot/absolute\n")
+        proc = self.run_capture(self.bundle())
+        self.assertEqual(proc.returncode, EXIT_INVALID, proc.stdout + proc.stderr)
+        outcome = self.last_run()["outcome"]
+        self.assertIn("capture-exclude", outcome)
+        self.assertIn("line 2", outcome)
 
 
 class SetupTest(unittest.TestCase):
@@ -358,11 +442,10 @@ class SetupTest(unittest.TestCase):
         self.base = Path(os.path.realpath(self.tmp.name))
         self.home = self.base / "home"
         self.home.mkdir()
-        self.state = self.base / "orca"
+        self.state = self.base / "silex"
         self.plist = self.home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
         self.repo = self.base / "repo"
-        (self.repo / "memsync").mkdir(parents=True)
-        (self.repo / "bin").mkdir()
+        (self.repo / "memsync" / "bin").mkdir(parents=True)
         (self.repo / "memsync" / "__init__.py").write_text("")
         (self.repo / "memsync" / "__main__.py").write_text(
             "import os, sys\n"
@@ -370,7 +453,7 @@ class SetupTest(unittest.TestCase):
             "print(os.environ.get('FAKE_CAPTURE_OUTPUT', ''))\n"
             "sys.exit(int(os.environ.get('FAKE_CAPTURE_EXIT', '0')))\n")
         self.installed = self.base / "installed.txt"
-        (self.repo / "bin" / "install_capture_agent.py").write_text(
+        (self.repo / "memsync" / "bin" / "install_capture_agent.py").write_text(
             "import os\nfrom pathlib import Path\nPath(os.environ['INSTALL_RECORD']).write_text('called\\n')\n")
 
     def tearDown(self):
@@ -392,7 +475,8 @@ class SetupTest(unittest.TestCase):
         env = {
             "HOME": str(self.home),
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-            "REPO": str(self.repo),
+            "ROOT": str(self.repo),
+            "PY": "python3",
             "VENV": str(self.base / "venv"),
             "CAPTURE": "1" if capture else "0",
             "INSTALL_RECORD": str(self.installed),
@@ -447,13 +531,21 @@ class SetupTest(unittest.TestCase):
     def test_an_unknown_argument_dies_with_usage_before_any_other_check(self):
         # PATH holds no uv or ollama: if parsing ran late, the next check would die with its own message instead.
         proc = subprocess.run(["/bin/bash", str(SETUP), "--nonsense"],
-                              env={"HOME": str(self.home), "MEMSYNC_STATE": str(self.state), "PATH": "/nonexistent"},
+                              env={"HOME": str(self.home), "MEMSYNC_STATE": str(self.state), "PATH": "/nonexistent",
+                                   "MEMSYNC_PYTHON": sys.executable},
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.returncode, 1)
         text = (proc.stdout + proc.stderr).lower()
         self.assertIn("usage", text)
         self.assertNotIn("uv is required", text)
         self.assertFalse(self.plist.exists())
+
+    def test_the_script_refuses_to_run_without_memsync_python(self):
+        proc = subprocess.run(["/bin/bash", str(SETUP)], env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("run: memsync setup", proc.stderr)
+        self.assertEqual(proc.stdout, "")
 
 
 if __name__ == "__main__":

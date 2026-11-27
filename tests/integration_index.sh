@@ -166,7 +166,7 @@ for path in sorted(glob.glob(f"{tmp}/hits/*.json"), key=lambda p: int(re.search(
     pairs = set()
     hits = payload.get("hits") or []
     for hit in hits:
-        found = re.search(r"orca-memory memory/(\S+) @ (\S+)", hit.get("description") or "")
+        found = re.search(r"silex-memory memory/(\S+) @ (\S+)", hit.get("description") or "")
         if found:
             pairs.add((found.group(1), found.group(2)))
     checked += 1

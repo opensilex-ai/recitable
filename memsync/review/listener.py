@@ -22,7 +22,7 @@ from . import apply
 from . import state
 from .lark import LarkChannel, client_for, paired_app, press_of
 
-LISTENER_LABEL = "ai.opensilex.orca-memory.review-listener"
+LISTENER_LABEL = "ai.opensilex.silex-memory.review-listener"
 TOAST = "处理中"
 RETRY_SECONDS = 30.0
 RETRY_LIMIT = 3

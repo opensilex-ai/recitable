@@ -59,7 +59,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="p-capture-"))
     home = tmp / "home"
     clone = tmp / "repo"
-    state_dir = home / ".memu" / "orca"
+    state_dir = home / ".memu" / "silex"
     subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(REPO), str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "checkout", "-q", subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"],
                     capture_output=True, text=True).stdout.strip()], check=True)
@@ -124,7 +124,7 @@ def main() -> int:
                                   env={**env, "MEMU_DB": str(state_dir / "current" / "memu.sqlite3"),
                                        "MEMU_CONFIG_ENV": str(home / ".memu" / "config.env")},
                                   capture_output=True, text=True, timeout=120)
-        check("(c) real retrieval returns the record with its orca-memory tag", f"memory/{name} @" in retrieve.stdout,
+        check("(c) real retrieval returns the record with its silex-memory tag", f"memory/{name} @" in retrieve.stdout,
               retrieve.stdout[:200].replace("\n", " "))
         forget = memsync("forget", f"memory/{name}")
         check("(c) forget, and the clone holds no record", forget.returncode == 0 and not list((clone / "memory").glob("*.md")))
@@ -220,18 +220,18 @@ def _token_processes(token: str | None) -> list[int]:
     for name in ("ollama", "llama_server", "llama-server"):
         for pid in subprocess.run(["pgrep", "-f", name], capture_output=True, text=True).stdout.split():
             env = subprocess.run(["ps", "-Eww", "-p", pid], capture_output=True, text=True).stdout
-            if (token and f"ORCA_CAPTURE_SERVER={token}" in env) or (token is None and "ORCA_CAPTURE_SERVER=" in env):
+            if (token and f"SILEX_CAPTURE_SERVER={token}" in env) or (token is None and "SILEX_CAPTURE_SERVER=" in env):
                 pids.append(int(pid))
     return pids
 
 
 def _probe_connect(settings, lay, confine, with_clause: bool) -> str:
     profile = confine.client_profile(lay.root, settings.protected) if with_clause else "(version 1)(allow default)"
-    argv = ["/usr/bin/sandbox-exec", "-p", profile, settings.interpreter, "-I", "-B", str(settings.root / "bin" / "capture_extract.py")]
+    argv = ["/usr/bin/sandbox-exec", "-p", profile, settings.interpreter, "-I", "-B", str(settings.root / "memsync" / "bin" / "capture_extract.py")]
     tmp = tempfile.mkdtemp()
     try:
         result = confine.run_child(argv, json.dumps({"probe_connect": "1.1.1.1:443"}).encode(),
-                                   {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "ORCA_CAPTURE_PROBE": "1"}, 1 << 16, 20, 25)
+                                   {"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "SILEX_CAPTURE_PROBE": "1"}, 1 << 16, 20, 25)
         return json.loads(result.stdout or b"{}").get("probe", result.reason or "no answer")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

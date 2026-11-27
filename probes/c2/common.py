@@ -30,17 +30,22 @@ from typing import Any, Callable, Iterable, Iterator
 REPO = Path(__file__).resolve().parents[2]
 PROBES = Path(__file__).resolve().parent
 HOME = Path.home()
-C2_ROOT = HOME / ".memu" / "orca-c2"
-CAPTURE_ROOT = HOME / ".memu" / "orca" / "capture"
+C2_ROOT = HOME / ".memu" / "silex-c2"
+CAPTURE_ROOT = HOME / ".memu" / "silex" / "capture"
 FROZEN = C2_ROOT / "frozen"
 PORT = 11988
-LABEL = "ai.opensilex.orca-memory.capture"
+LABEL = "ai.opensilex.silex-memory.capture"
 DIR_MODE = 0o700
 FILE_MODE = 0o600
 
 
 class C2Error(RuntimeError):
     """A precondition or a measurement invariant failed; the message is a fixed label."""
+
+
+class JudgeTimeout(C2Error):
+    """A judge batch timed out: one retry, then the run fails. Defined here so judge.py run as
+    __main__ and the Bedrock runner raise and catch the same class."""
 
 
 _COUNT_PREFIXES = ("capture: ok;", "capture: budget;", "snapshot ", "arm ", "frozen:", "judge:", "report:")
@@ -98,14 +103,14 @@ def _run_lock_free(path: Path) -> None:
 
 
 def code_identity(repo: Path | None = None) -> str:
-    """The implementation identity: the tree hashes of probes, memsync, config and bin.
+    """The implementation identity: the tree hashes of probes and memsync (which holds bin and config since A3).
 
-    HEAD moves when the planner commits count reports under logs/; these four paths do
+    HEAD moves when the planner commits count reports under logs/; these paths do
     not, so a docs-only commit must not invalidate a measurement.
     """
     repo = Path(repo or REPO)
     proc = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD:probes", "HEAD:memsync",
-                           "HEAD:config", "HEAD:bin", "HEAD:tests/realhome_guard.py"],
+                           "HEAD:tests/realhome_guard.py"],
                           capture_output=True)
     if proc.returncode != 0:
         raise C2Error("git-code-identity")

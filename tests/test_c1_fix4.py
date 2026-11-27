@@ -79,7 +79,7 @@ def _pilot(tmp_path, monkeypatch, *, skill=True, h_tool=False, cat_error=True,
                 handle.write(f"{cell} a{attempt} retrieve x\n{cell} a{attempt} rc=0\n")
             p["retrieve"].mkdir(exist_ok=True)
             hits = [] if cell != "pilot-t09-S-0" else [
-                {"description": "[orca-memory memory/orca-probe-c1-testnonce-r09 @ abc · source: c1]"}]
+                {"description": "[silex-memory memory/silex-probe-c1-testnonce-r09 @ abc · source: c1]"}]
             (p["retrieve"] / f"{cell}-a{attempt}-1-1.json").write_text(json.dumps({"hits": hits}))
         if cell == "pilot-t09-H-0":
             with p["hook_log"].open("a") as handle:

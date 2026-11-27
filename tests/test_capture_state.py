@@ -25,7 +25,7 @@ class StateTest(unittest.TestCase):
         self.base = Path(os.path.realpath(self.tmp.name))
         self.repo = self.base / "repo"
         self.repo.mkdir()
-        self.lay = state.layout(self.base / "orca", self.repo)
+        self.lay = state.layout(self.base / "silex", self.repo)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -176,7 +176,7 @@ class StateTest(unittest.TestCase):
 class HeldLockModesTest(unittest.TestCase):
     def test_memsync_lock_and_state_dir_are_tightened(self):
         with tempfile.TemporaryDirectory() as tmp:
-            state_dir = Path(tmp) / "orca"
+            state_dir = Path(tmp) / "silex"
             state_dir.mkdir(mode=0o755)
             os.chmod(state_dir, 0o755)
             lock = state_dir / "memsync.lock"

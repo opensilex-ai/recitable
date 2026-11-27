@@ -92,7 +92,7 @@ def test_a_new_store_is_a_committed_repository_on_main_and_the_pointer_is_privat
 
 def test_the_default_store_is_in_the_home_directory(m):
     assert m.init().returncode == 0
-    assert m.named() == (m.home / ".orca-memory").resolve()
+    assert m.named() == (m.home / ".silex-memory").resolve()
 
 
 def test_an_empty_directory_becomes_the_store(m):
@@ -261,7 +261,7 @@ def test_no_git_identity_still_makes_the_first_commit_and_a_publish_commit(m):
     published = m.memsync("publish", "--yes", env=NO_IDENTITY)
     assert published.returncode == 4, published.stdout + published.stderr
     authors = m.in_repo(m.store, "log", "--format=%an", env=NO_IDENTITY).stdout.split()
-    assert len(authors) == 2 and set(authors) == {"orca-memory"}
+    assert len(authors) == 2 and set(authors) == {"silex-memory"}
     assert m.in_repo(m.store, "status", "--porcelain", env=NO_IDENTITY).stdout == ""
 
 
@@ -271,7 +271,7 @@ def test_an_identity_field_the_user_set_is_kept(m):
     env = {"GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
     assert m.init_store(env=env).returncode == 0
     local = m.in_repo(m.store, "config", "--local", "--list", env=env).stdout
-    assert "user.email=orca-memory@localhost" in local and "user.name" not in local
+    assert "user.email=silex-memory@localhost" in local and "user.name" not in local
     assert m.in_repo(m.store, "log", "-1", "--format=%an", env=env).stdout.strip() == "Someone"
 
 
@@ -357,7 +357,7 @@ def write_agent(m: Machine, name: str, repo: Path) -> None:
     (bundle / "settings.json").write_text(json.dumps({"repo": str(repo)}))
     agents = m.home / "Library" / "LaunchAgents"
     agents.mkdir(parents=True, exist_ok=True)
-    (agents / f"ai.opensilex.orca-memory.{name}.plist").write_bytes(plistlib.dumps({"WorkingDirectory": str(bundle)}))
+    (agents / f"ai.opensilex.silex-memory.{name}.plist").write_bytes(plistlib.dumps({"WorkingDirectory": str(bundle)}))
 
 
 def test_a_review_config_naming_another_store_is_refused(m):

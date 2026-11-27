@@ -10,11 +10,24 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import fake_embed
+import memsync
 from memsync import embedding
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def command_for(tool: Path) -> str:
+    """What a test child running `sys.executable -m memsync` from the checkout at `tool` prints for `memsync.command()`.
+
+    The child classifies its install from the interpreter, which it shares with the test. Under `uv run` in a
+    checkout whose `.venv` has a `memsync` entry point, that is the bare name and not the source-tree form."""
+    with mock.patch.object(memsync, "TOOL", Path(tool)):
+        return memsync.command()
+
+
 DROPPED = ("MEMU_CONFIG_ENV", "MEMSYNC_STATE", "MEMSYNC_MEMU", *embedding.PINNED_KEYS)
 
 
@@ -29,13 +42,11 @@ class CliRepo:
         self.repo = self.base / "repo"
         self.repo.mkdir()
         shutil.copytree(ROOT / "memsync", self.repo / "memsync", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(ROOT / "config", self.repo / "config")
-        shutil.copytree(ROOT / "bin", self.repo / "bin", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copytree(ROOT / "tests" / "fake_memu", self.repo / "tests" / "fake_memu")
         for name, body in ({"fruit": doc()} if records is None else records).items():
             self.write(name, body)
         self.home = self.base / "home"
-        self.state = self.home / ".memu" / "orca"
+        self.state = self.home / ".memu" / "silex"
         self.control = self.base / "embed"
         self.server = fake_embed.serve(self.control)
         (self.home / ".memu").mkdir(parents=True)

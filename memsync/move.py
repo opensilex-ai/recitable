@@ -20,11 +20,13 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterator
 
-from . import EXIT_OFFLINE, MemsyncError, index, records, store
+from . import EXIT_OFFLINE, MemsyncError, command, footprint, index, records, store
 from .store import Move
 
-CAPTURE_LABEL = "ai.opensilex.orca-memory.capture"
-REVIEW_LABELS = ("ai.opensilex.orca-memory.review-daily", "ai.opensilex.orca-memory.review-listener")
+CAPTURE_LABEL = "ai.opensilex.silex-memory.capture"
+EVOLVE_LABEL = "ai.opensilex.silex-memory.evolve"
+EVOLVE_LISTENER_LABEL = "ai.opensilex.silex-memory.evolve-listener"
+REVIEW_LABELS = ("ai.opensilex.silex-memory.review-daily", "ai.opensilex.silex-memory.review-listener")
 STOP_SECONDS = 10
 DEFAULT_LAUNCHCTL = "/bin/launchctl"
 TRACKS = ("memory", "skill")
@@ -64,7 +66,7 @@ def _same(left: Path | None, right: Path) -> bool:
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess[str]:
-    command = os.environ.get("ORCA_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
+    command = os.environ.get("SILEX_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
     try:
         return subprocess.run([command, *args], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -196,6 +198,21 @@ def _writers_locked(state: Path) -> Iterator[None]:
             yield
 
 
+def _check_agents(ctx: Context, move: Move) -> None:
+    """Every plist a move may stop, restore or keep, live or set aside, must be ours, and a label with neither must not
+    be loaded: between a crash and the rerun or --abort either can change."""
+    for label in move.agents:
+        plists = [path for path in (ctx.plist(label), ctx.aside / f"{label}.plist") if os.path.lexists(path)]
+        for plist in plists:
+            problem = footprint.launchd_problem(ctx.state, plist)
+            if problem:
+                raise _refuse(f"{plist} is not ours ({problem}); nothing was stopped, moved or restored. Remove it, "
+                              "then rerun")
+        if not plists and _registered(label):
+            raise _refuse(f"launchd has {label} loaded but no plist of ours proves what it runs; check it with launchctl "
+                          f"print {_target(label)}, boot it out by hand if it is ours, then rerun")
+
+
 def _begin(ctx: Context, target: Path, remote: str | None, source: Path) -> Move:
     shape = "clone" if remote else "fresh" if (source / "memsync").is_dir() else "copy"
     _check_source(source, shape)
@@ -203,13 +220,18 @@ def _begin(ctx: Context, target: Path, remote: str | None, source: Path) -> Move
     if remote:
         _check_remote(ctx.state, source, remote)
     labels = tuple(sorted(path.stem for path in ctx.launch_agents.glob(store.AGENT_PLISTS)))
-    unknown = [label for label in labels if label != CAPTURE_LABEL and label not in REVIEW_LABELS]
+    unknown = [label for label in labels
+               if label not in (CAPTURE_LABEL, EVOLVE_LABEL, EVOLVE_LISTENER_LABEL) and label not in REVIEW_LABELS]
     if unknown:
         raise _refuse(f"unrecognised agents would be left behind: {', '.join(unknown)}. Remove their plists first")
+    if EVOLVE_LISTENER_LABEL in labels and EVOLVE_LABEL not in labels:
+        raise _refuse("the evolve Lark listener is installed without the evolve agent, and reinstalling would add the "
+                      f"agent. Install both with {command()} setup --evolve host --lark, or remove the listener, then move")
     if len([label for label in labels if label in REVIEW_LABELS]) == 1:
         raise _refuse("only one of the two review agents is installed, and reinstalling would add the other. "
-                      "Install both with bin/setup-machine.sh --review, or remove both, then move")
+                      f"Install both with {command()} setup --review, or remove both, then move")
     move = Move(source=source, target=target, remote=remote, shape=shape, agents=labels)
+    _check_agents(ctx, move)
     store.write_move(ctx.state, move)
     ctx.checkpoint("move-after-journal")
     return move
@@ -239,7 +261,7 @@ def _populate_fresh(staging: Path, source: Path) -> None:
         path.write_bytes(entry.raw)
     if entries:
         store._must(store._git(staging, "add", *TRACKS), "cannot stage the records")
-        store._must(store._git(staging, "commit", "-q", "-m", "orca-memory: records moved from the tool checkout"),
+        store._must(store._git(staging, "commit", "-q", "-m", "silex-memory: records moved from the tool checkout"),
                     "cannot commit the records")
 
 
@@ -322,8 +344,10 @@ def _old_settings(ctx: Context, label: str) -> dict:
 
 
 def _run_installer(ctx: Context, script: str, arguments: list[str]) -> None:
-    proc = subprocess.run([sys.executable, str(ctx.tool / "bin" / script), "--repo", str(ctx.tool),
-                           "--state", str(ctx.state), *arguments], capture_output=True, text=True)
+    # move-store already holds memsync.lock, the lock the installer would take; tell it so, or it waits on us.
+    proc = subprocess.run([sys.executable, str(ctx.tool / "memsync" / "bin" / script), "--repo", str(ctx.tool),
+                           "--state", str(ctx.state), *arguments], capture_output=True, text=True,
+                          env={**os.environ, "MEMSYNC_LOCK_HELD": "memsync.lock"})
     if proc.returncode != 0:
         raise _failed(f"{script} exited {proc.returncode}: {proc.stderr.strip()}")
 
@@ -341,6 +365,11 @@ def _reinstall(ctx: Context, move: Move) -> None:
     pending = [label for label in move.agents if not _names_target(ctx.plist(label), move.target)]
     if CAPTURE_LABEL in pending:
         _run_installer(ctx, "install_capture_agent.py", _capture_arguments(_old_settings(ctx, CAPTURE_LABEL)))
+    if EVOLVE_LABEL in pending or EVOLVE_LISTENER_LABEL in pending:
+        settings = _old_settings(ctx, EVOLVE_LABEL)
+        _run_installer(ctx, "install_evolve_agent.py",
+                       ["--role", str(settings["role"]), "--interpreter", str(settings["interpreter"])]
+                       + (["--lark"] if EVOLVE_LISTENER_LABEL in move.agents else []))
     review = [label for label in REVIEW_LABELS if label in pending]
     if review:
         settings = _old_settings(ctx, review[0])
@@ -400,7 +429,7 @@ def run(ctx: Context, target: Path, remote: str | None) -> Move:
     to = target.expanduser().resolve()
     pointer = store.recorded(ctx.state)
     if pointer is None:
-        raise _refuse(f"this machine has no record store; {store.REMEDY}")
+        raise _refuse(f"this machine has no record store; {store.remedy()}")
     _report_leftovers(ctx.state, to)
     with _writers_locked(ctx.state):
         move = store.read_move(ctx.state)
@@ -408,6 +437,8 @@ def run(ctx: Context, target: Path, remote: str | None) -> Move:
             move = _begin(ctx, to, remote, pointer.resolve())
         elif move.target != to or move.remote != remote:
             raise _refuse(f"an unfinished move goes to {move.target}; finish it with --to {move.target} or use --abort")
+        else:
+            _check_agents(ctx, move)
         if not _same(pointer, move.target):
             if not _same(pointer, move.source):
                 raise _refuse(f"{store.pointer_path(ctx.state)} names {pointer}, not this move's {move.source} or "
@@ -441,6 +472,7 @@ def abort(ctx: Context) -> str:
         raise _refuse("this move has passed its commit point, or the pointer was changed by something else, so it cannot "
                       f"be aborted. Finish it with --to {move.target}")
     with _writers_locked(ctx.state):
+        _check_agents(ctx, move)
         for label in move.agents:
             live = ctx.plist(label)
             moved = ctx.aside / live.name

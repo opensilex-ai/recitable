@@ -5,7 +5,7 @@ The probe puts a per-run nonce in <question>, so another session asking the same
 Considers rollout-*.jsonl files under <sessions dir> modified after <marker file>, skipping subagent rollouts (they
 copy their parent's history), and takes the newest match. The first rollout selected is kept in
 <out dir>/rollout.path and is the only one read on later calls. Prints `none`, or `pending <rollout>` /
-`complete <rollout>`, and writes <out dir>/developer.txt (the developer messages that mention orca-memory) and,
+`complete <rollout>`, and writes <out dir>/developer.txt (the developer messages that mention silex-memory) and,
 once the turn's task_complete event is there, <out dir>/answer.txt (its last_agent_message).
 """
 
@@ -53,7 +53,7 @@ def read_turn(path: Path, question: str) -> dict | None:
                 if text.strip() != question:
                     return None
                 question_turn = turn
-            elif payload.get("role") == "developer" and "orca-memory" in text:
+            elif payload.get("role") == "developer" and "silex-memory" in text:
                 developer.append(text)
         elif kind == "event_msg" and payload.get("type") == "task_complete" and question_turn is not None and payload.get("turn_id") == question_turn:
             answer = payload.get("last_agent_message") or ""

@@ -15,17 +15,13 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import MemsyncError, codex_status
+from .. import PACKAGE, MemsyncError, codex_status, command
 from . import state
 
-LABEL = "ai.opensilex.orca-memory.capture"
+LABEL = "ai.opensilex.silex-memory.capture"
 PLIST = Path("Library") / "LaunchAgents" / f"{LABEL}.plist"
 DEFAULT_LAUNCHCTL = "/bin/launchctl"
 LAUNCHCTL_TIMEOUT = 15
-
-# What the installer copies besides every memsync/**/*.py (plan: Automation); keep in step with bin/install_capture_agent.py.
-PROMPT = "memsync/capture/prompt.txt"
-BUNDLED = ("bin/capture_run.py", "bin/capture_extract.py", "bin/capture_server_guard.py")
 
 
 class Report(codex_status.Report):
@@ -43,7 +39,7 @@ class Report(codex_status.Report):
 
 
 def _launchctl(launchctl: str | None) -> str:
-    return launchctl or os.environ.get("ORCA_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
+    return launchctl or os.environ.get("SILEX_MEMORY_LAUNCHCTL") or DEFAULT_LAUNCHCTL
 
 
 def _sha(path: Path) -> str | None:
@@ -80,9 +76,23 @@ def _plist(path: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _bundle_of(runner: Path, agents: Path) -> Path | None:
+    """The `v-*` bundle under `agents` whose runner this is, at the current or the pre-A3 runner path; else None."""
+    for runner_dir in (state.RUNNER_DIR, state.LEGACY_RUNNER_DIR):
+        depth = len(runner_dir.parts)
+        if len(runner.parents) <= depth:
+            continue
+        bundle = runner.parents[depth]
+        if (runner.name == "capture_run.py" and runner.parent == bundle / runner_dir and bundle.parent == agents
+                and bundle.name.startswith("v-")):
+            return bundle
+    return None
+
+
 def plist_bundle(data: dict, root: Path) -> Path | None:
     """The bundle the plist runs, when its command is exactly the installer's `<interpreter> -I -B
-    <root>/agent/v-*/bin/capture_run.py --quiet`, with the interpreter the bundle's signed settings name; else None.
+    <root>/agent/v-*/memsync/bin/capture_run.py --quiet` (or a pre-A3 bundle's `bin/capture_run.py`), with the
+    interpreter the bundle's signed settings name; else None.
 
     The installer reuses an identical older bundle, so the plist, not a directory's mtime, says which one runs.
     """
@@ -92,9 +102,8 @@ def plist_bundle(data: dict, root: Path) -> Path | None:
     if arguments[1:3] != ["-I", "-B"] or arguments[4] != "--quiet":
         return None
     runner = Path(os.path.normpath(arguments[3]))
-    bundle = runner.parent.parent
-    if not (runner.name == "capture_run.py" and runner.parent.name == "bin" and bundle.parent == root / "agent"
-            and bundle.name.startswith("v-") and bundle.is_dir()):
+    bundle = _bundle_of(runner, root / "agent")
+    if bundle is None or not bundle.is_dir():
         return None
     settings = state.read_json(bundle / "settings.json")
     if not isinstance(settings, dict) or settings.get("interpreter") != arguments[0]:
@@ -132,7 +141,7 @@ def agent_line(report: Report, plist: Path, root: Path, launchctl: str) -> None:
         return
     interpreter = Path(data["ProgramArguments"][0])
     if not interpreter.is_file():
-        report.fail("agent", f"interpreter missing: {interpreter}, so capture never runs; rerun bin/setup-machine.sh --capture")
+        report.fail("agent", f"interpreter missing: {interpreter}, so capture never runs; run: {command()} setup --capture")
         return
     loaded, why = _loaded(launchctl)
     if loaded:
@@ -142,33 +151,23 @@ def agent_line(report: Report, plist: Path, root: Path, launchctl: str) -> None:
                              f"run: launchctl bootstrap gui/{os.getuid()} {plist}")
 
 
-def repo_files(repo: Path) -> dict[str, str]:
-    """The files the installer would copy from this checkout now, each with its SHA-256.
+def repo_files(repo: Path) -> dict[str, str] | None:
+    """The files the installer would copy from this tool now, each with its SHA-256, or None when one is unreadable.
 
     The digest itself is the installer's business; comparing this mapping with the bundle's `files` mapping tests the
     same thing without restating the digest recipe: two file sets hash alike only when their paths and bytes agree.
     """
-    found: dict[str, str] = {}
-    package = repo / "memsync"
-    if package.is_dir():
-        for path in package.rglob("*.py"):
-            if path.is_symlink():
-                continue
-            digest = _sha(path)
-            if digest is not None:
-                found[path.relative_to(repo).as_posix()] = digest
-    for rel in (PROMPT, *BUNDLED):
-        digest = _sha(repo / rel)
-        if digest is not None:
-            found[rel] = digest
-    return found
+    try:
+        return {rel: state.sha256_bytes(data) for rel, data in state.bundle_files(repo).items()}
+    except OSError:
+        return None
 
 
 def _runner():
-    """The bin/capture_run.py shipped with this code: status applies the same verification the agent's run applies."""
+    """The memsync/bin/capture_run.py shipped with this code: status applies the same verification the agent's run applies."""
     import importlib.util
 
-    path = Path(__file__).resolve().parents[2] / "bin" / "capture_run.py"
+    path = PACKAGE / "bin" / "capture_run.py"
     spec = importlib.util.spec_from_file_location("capture_run_for_status", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -204,7 +203,7 @@ def bundle_line(report: Report, plist: Path, root: Path, source: Path) -> None:
         report.fail("bundle", f"modified: {bundle.name} fails the runner's own verification (digest, signed settings or root)")
         return
     if repo_files(source) != listed:
-        report.warn("bundle", "differs from the repo source; rerun bin/setup-machine.sh --capture")
+        report.warn("bundle", f"differs from the tool's source; run: {command()} setup --capture")
     else:
         report.ok("bundle", bundle.name)
 
@@ -260,7 +259,7 @@ def snapshots_line(report: Report, lay: state.Layout) -> None:
     if not quarantined:
         report.ok("snapshots", detail)
         return
-    commands = "; ".join(f"memsync capture --retry {skey}, or memsync capture --discard {skey}" for _, skey in quarantined)
+    commands = "; ".join(f"{command()} capture --retry {skey}, or {command()} capture --discard {skey}" for _, skey in quarantined)
     report.fail("snapshots", f"{detail}; {commands}")
 
 
@@ -279,8 +278,8 @@ def intents_line(report: Report, lay: state.Layout, now: float) -> None:
     parts = []
     for intent in stale:
         key = intent.relpath[:-3] if intent.relpath.endswith(".md") else intent.relpath
-        parts.append(f"{intent.id} older than {minutes} minutes: memsync inbox accept {intent.id} | "
-                     f"memsync forget {key}, then memsync inbox abandon {intent.id}")
+        parts.append(f"{intent.id} older than {minutes} minutes: {command()} inbox accept {intent.id} | "
+                     f"{command()} forget {key}, then {command()} inbox abandon {intent.id}")
     report.fail("intents", "; ".join(parts))
 
 
@@ -312,13 +311,33 @@ def location_line(report: Report, settings: state.Settings) -> None:
         report.ok("state location", "ok")
 
 
+def exclude_line(report: Report, state_dir: Path, home: Path) -> None:
+    """The projects capture, evolve and seed skip; silent when no exclusion file exists."""
+    from . import exclude
+
+    if not os.path.lexists(state_dir / exclude.FILE_NAME):
+        return
+    try:
+        exclusions = exclude.for_state(state_dir, home)
+    except MemsyncError as error:
+        report.fail("exclude", str(error))
+        return
+    count = f"{len(exclusions.patterns)} pattern(s)"
+    missing = exclusions.missing()
+    if missing:
+        report.warn("exclude", f"{count}; not on disk: {', '.join(missing)}")
+    else:
+        report.ok("exclude", count)
+
+
 def run(settings: state.Settings, home: Path, now: float, launchctl: str | None = None) -> codex_status.Report:
     """Every capture line for `memsync status`, in the documented order; "not set up" alone when capture has no state.
 
     `now` is the clock for intent age, so a test can age an intent without sleeping. `launchctl` overrides the
-    ORCA_MEMORY_LAUNCHCTL default, so a test can answer the `launchctl print` without touching the real launchd.
+    SILEX_MEMORY_LAUNCHCTL default, so a test can answer the `launchctl print` without touching the real launchd.
     """
     report = Report()
+    exclude_line(report, settings.state, home)
     root = (settings.state / "capture").resolve()
     if not root.is_dir():
         report.lines.append("capture: not set up")

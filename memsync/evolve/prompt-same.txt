@@ -1,0 +1,5 @@
+You get two short rules, A and B, each a description and a body. Answer whether they state the same rule: following one means following the other, in the same situations.
+
+Two rules about the same topic that ask for different things are not the same. A rule and a narrower version of it are the same only if the narrower one adds nothing that changes what to do.
+
+Return {"items": [{"same": true}]} or {"items": [{"same": false}]}.

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from .. import EXIT_INVALID, MemsyncError, records
+from .. import EXIT_INVALID, MemsyncError, command, records
 from ..capture import state as capture_state
 from . import Layout, read_json
 from . import state
@@ -284,19 +284,19 @@ def _run(lay: Layout, channel: Channel, *, repo_path: Path, host: str, capture: 
         raise
     except Exception as error:
         counts["judge_failed"] = True
-        notice(channel, f"orca-memory：今天判定失败（{type(error).__name__}），候选留待明天")
+        notice(channel, f"silex-memory：今天判定失败（{type(error).__name__}），候选留待明天")
         counts["noticed"] += 1
         report = {}
     counts["judged"] = int(report.get("judged", 0))
     counts["kept"] = int(report.get("kept", 0))
     if report.get("judge_failed"):
         counts["judge_failed"] = True
-        notice(channel, "orca-memory：今天判定失败，候选留待明天")
+        notice(channel, "silex-memory：今天判定失败，候选留待明天")
         counts["noticed"] += 1
     state.clear_stale_claims(lay)
     if not state.wait_for_claims(lay, seconds=claim_seconds, interval=claim_interval, sleep=sleep, clock=clock):
         counts["skipped"] = "claims"
-        notice(channel, "orca-memory：有一张卡片正在处理中，今天的卡片没有生成")
+        notice(channel, "silex-memory：有一张卡片正在处理中，今天的卡片没有生成")
         counts["noticed"] += 1
         return counts
     built = None
@@ -310,7 +310,7 @@ def _run(lay: Layout, channel: Channel, *, repo_path: Path, host: str, capture: 
             activity = sum(int(report.get(name, 0)) for name in ("judged", "expired", "no_evidence", "secret_local"))
             if int(report.get("pending", 0)) > 0 and activity > 0:
                 counts["skipped"] = "empty"
-                notice(channel, f"orca-memory：今天没有卡片（保留 {counts['kept']}，丢弃 {dropped_count(lay)}，"
+                notice(channel, f"silex-memory：今天没有卡片（保留 {counts['kept']}，丢弃 {dropped_count(lay)}，"
                                 f"待判 {backlog(lay)}）")
                 counts["noticed"] += 1
             else:
@@ -322,7 +322,7 @@ def _run(lay: Layout, channel: Channel, *, repo_path: Path, host: str, capture: 
     ref = send(lay, channel, digest, view, now=now, seconds=send_seconds, clock=clock, sleep=sleep)
     counts["sent"] = ref is not None
     if ref is None:
-        notice(channel, "orca-memory：今天的卡片发送失败，明天重发")
+        notice(channel, "silex-memory：今天的卡片发送失败，明天重发")
         counts["noticed"] += 1
     current = state.read_digest(lay, digest.id) or digest
     counts["patched"] = patch_previous(lay, channel, current, host=host)
@@ -357,8 +357,8 @@ def post_press_view(lay: Layout, digest: state.Digest, states: dict[str, tuple[s
                     footer=footer or CardView.footer, pending_kept=len(pending_kept(lay)))
 
 
-AGENT_LABELS = (("daily", "ai.opensilex.orca-memory.review-daily"),
-                ("listener", "ai.opensilex.orca-memory.review-listener"))
+AGENT_LABELS = (("daily", "ai.opensilex.silex-memory.review-daily"),
+                ("listener", "ai.opensilex.silex-memory.review-listener"))
 
 
 def agent_loaded(label: str, command: str | None = None) -> bool:
@@ -422,5 +422,5 @@ def status_lines(lay: Layout, *, agents: Callable[[str], bool] | None = None,
     if isinstance(poison, dict):
         at = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(poison.get("at") or 0)))
         lines.append(f"review:      FAIL press {poison.get('event_id')} gave up after {poison.get('attempts')} attempts "
-                     f"({poison.get('error')}, {at}); finish that card with memsync inbox")
+                     f"({poison.get('error')}, {at}); finish that card with {command()} inbox")
     return lines

@@ -13,9 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import EXIT_INDEX, MemsyncError, embedding, records
+from . import EXIT_INDEX, PACKAGE, MemsyncError, embedding, records
 
-SCHEMA_PATH = Path(__file__).resolve().parents[1] / "config" / "memu_schema.json"
+SCHEMA_PATH = PACKAGE / "config" / "memu_schema.json"
 KEEP_INCOMPLETE_SECONDS = 3600
 
 
@@ -39,7 +39,7 @@ class Identity:
 def live_identity(memu: str, config: dict[str, str]) -> Identity:
     commit = embedding.commit_in(embedding.direct_url_path(embedding.venv_of(memu)))
     if commit is None:
-        raise MemsyncError(EXIT_INDEX, f"memU at {memu} records no git commit in its direct_url.json; {embedding.SETUP_HINT}")
+        raise MemsyncError(EXIT_INDEX, f"memU at {memu} records no git commit in its direct_url.json; {embedding.setup_hint()}")
     return Identity(embedding.fingerprint(config), commit)
 
 

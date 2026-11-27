@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from memsync.capture import state, transcripts
+from memsync.capture.exclude import Exclusions
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "capture" / "home"
@@ -52,8 +53,8 @@ class CaptureTest(unittest.TestCase):
         lines = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
         return self.put(f"{PROJECT}/{session}.jsonl", lines.encode("utf-8"))
 
-    def found(self, since=3 * 86400, idle=1800, now=None):
-        return transcripts.discover(self.home, self.now if now is None else now, since, idle)
+    def found(self, since=3 * 86400, idle=1800, now=None, exclude=Exclusions()):
+        return transcripts.discover(self.home, self.now if now is None else now, since, idle, exclude)
 
     def one(self, host, session):
         found, _skipped = self.found()
@@ -178,7 +179,7 @@ class DiscoverTest(CaptureTest):
     def test_empty_home_discovers_nothing(self):
         empty = Path(os.path.realpath(self.tmp.name)) / "empty"
         empty.mkdir()
-        self.assertEqual(transcripts.discover(empty, self.now, None, 0), ([], {}))
+        self.assertEqual(transcripts.discover(empty, self.now, None, 0, Exclusions()), ([], {}))
 
 
 class ClaudeProjectionTest(CaptureTest):
@@ -224,7 +225,7 @@ class ClaudeProjectionTest(CaptureTest):
         for name in in_fixture:
             self.assertEqual(counts.get("harness/" + name), 1, name)
         self.assertEqual(counts.get("cut/system-reminder"), 2)
-        self.assertEqual(counts.get("cut/orca-memory"), 1)
+        self.assertEqual(counts.get("cut/silex-memory"), 1)
         self.assertEqual(counts.get("drop/empty"), 1)
 
     def test_unreadable_lines_partial_tail_and_the_late_newline(self):
@@ -406,6 +407,254 @@ class CodexProjectionTest(CaptureTest):
     def test_a_rollout_whose_first_line_is_not_session_meta_is_not_eligible(self):
         _found, skipped = self.found()
         self.assertGreaterEqual(skipped.get("source"), 3)
+
+
+class ToolEventsTest(unittest.TestCase):
+    def test_claude_exact_events_and_counts(self) -> None:
+        from fixtures.evolve import tools_claude as fixture
+
+        data, offsets = fixture.fixture()
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("claude", data), (
+            [
+                event("command", "fail", offsets[1], "2026-11-13", "pytest -q", "failure", 2, "Exit code 2\nfake failure", ()),
+                event("command", "denied", offsets[3], "2026-11-13", "pytest -q", "unknown", None, "Permission denied", ()),
+                event("command", "ok", offsets[5], "2026-11-13", "pytest -q", "success", None, "fake pass", ()),
+                event("edit", "edit", offsets[7], "2026-11-13", None, None, None, "", ("/fake/a.py",)),
+                event("edit", "write", offsets[9], "2026-11-13", None, None, None, "", ("/fake/b.py",)),
+            ],
+            {"claude-bash": 3, "claude-unknown": 1, "claude-edit": 2,
+             "claude-edit-error": 1, "unpaired": 1, "unreadable": 1},
+        ))
+
+    def test_codex_exact_events_and_counts(self) -> None:
+        from fixtures.evolve import tools_codex as fixture
+
+        data, offsets = fixture.fixture()
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("codex", data), (
+            [
+                event("command", "fail", offsets[1], "2026-11-13", "pytest -q", "failure", 1, "fake failure\nexit_code: 1", ()),
+                event("command", "ok", offsets[3], "2026-11-13", "pytest -q", "success", 0, 'fake pass\n"exit_code": 0', ()),
+                event("edit", "patch", offsets[9], "2026-11-13", None, None, None, "", ("fake/a.py", "fake/b.py")),
+                event("command", "legacy", offsets[11], "2026-11-13", "unittest -q", "failure", 3, "fake legacy failure", ()),
+            ],
+            {"codex-command": 3, "codex-ambiguous": 3, "codex-edit": 1,
+             "unpaired": 1, "unreadable": 1},
+        ))
+
+    def test_snapshot_still_projects_no_tool_text(self) -> None:
+        from unittest.mock import Mock
+        from fixtures.evolve import tools_claude, tools_codex
+
+        for host, fixture in (("claude", tools_claude), ("codex", tools_codex)):
+            with self.subTest(host=host):
+                data, _ = fixture.fixture()
+                path = Mock(spec=Path)
+                path.read_bytes.return_value = data
+                transcript = transcripts.Transcript(host, path, "fake-key", "fake-session", 0.0, len(data))
+                projection = transcripts.snapshot(transcript, None, set())
+                self.assertIsNotNone(projection)
+                self.assertEqual(projection.turns, ())
+
+    def test_claude_unknown_rules_and_edit_fallback(self) -> None:
+        from fixtures.evolve import tools_claude as fixture
+
+        records = [
+            fixture.call("zero", "Bash", {"command": "x"}),
+            fixture.result("zero", "Exit code: 0", True),
+            fixture.call("interrupt", "Bash", {"command": "x"}),
+            fixture.result("interrupt", "Stopped", False, True),
+            fixture.call("multi", "MultiEdit", {"file_path": "/fake/m.py", "edits": []}),
+            fixture.result("multi", "done"),
+            fixture.call("notebook", "NotebookEdit", {"notebook_path": "/fake/n.ipynb"}),
+            fixture.result("notebook", "done"),
+            fixture.call("unpaired-edit", "Write", {"file_path": "/fake/w.py", "content": "fake"}),
+        ]
+        data, offsets = fixture.encode(records)
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("claude", data), (
+            [
+                event("command", "zero", offsets[1], "2026-11-13", "x", "unknown", 0, "Exit code: 0", ()),
+                event("command", "interrupt", offsets[3], "2026-11-13", "x", "unknown", None, "Stopped", ()),
+                event("edit", "multi", offsets[5], "2026-11-13", None, None, None, "", ("/fake/m.py",)),
+                event("edit", "notebook", offsets[7], "2026-11-13", None, None, None, "", ("/fake/n.ipynb",)),
+                event("edit", "unpaired-edit", offsets[8], "2026-11-13", None, None, None, "", ("/fake/w.py",)),
+            ],
+            {"claude-bash": 2, "claude-unknown": 2, "claude-edit": 3, "unpaired": 1},
+        ))
+
+    def test_codex_combined_edit_command_and_unknown(self) -> None:
+        from fixtures.evolve import tools_codex as fixture
+
+        records = [
+            fixture.call("combined", f"await tools.apply_patch(`{fixture.PATCH}`); await tools.exec_command({{cmd: `pytest -q`}});"),
+            fixture.result("combined", "exit_code: -1\nexit_code: 0"),
+            fixture.call("unknown", 'await tools.exec_command({cmd: "pytest -q"});'),
+            fixture.result("unknown", "not run"),
+            fixture.call("patch-only", fixture.PATCH, "apply_patch"),
+        ]
+        data, offsets = fixture.encode(records)
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("codex", data), (
+            [
+                event("edit", "combined", offsets[1], "2026-11-13", None, None, None, "", ("fake/a.py", "fake/b.py")),
+                event("command", "combined", offsets[1], "2026-11-13", "pytest -q", "failure", -1, "exit_code: -1\nexit_code: 0", ()),
+                event("command", "unknown", offsets[3], "2026-11-13", "pytest -q", "unknown", None, "not run", ()),
+                event("edit", "patch-only", offsets[4], "2026-11-13", None, None, None, "", ("fake/a.py", "fake/b.py")),
+            ],
+            {"codex-edit": 2, "codex-command": 2, "codex-unknown": 1, "unpaired": 1},
+        ))
+
+    def test_legacy_text_outputs(self) -> None:
+        from fixtures.evolve import tools_codex as fixture
+
+        records = []
+        for call_id, name, arguments, output in (
+            ("a", "exec_command", {"cmd": "one"}, "Exit code: 2"),
+            ("b", "shell_command", {"command": "two"}, "Process exited with code 0"),
+        ):
+            records.extend((
+                fixture.record({"type": "function_call", "name": name, "call_id": call_id, "arguments": json.dumps(arguments)}),
+                fixture.record({"type": "function_call_output", "call_id": call_id, "output": output}),
+            ))
+        data, offsets = fixture.encode(records)
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("codex", data), (
+            [
+                event("command", "a", offsets[1], "2026-11-13", "one", "failure", 2, "Exit code: 2", ()),
+                event("command", "b", offsets[3], "2026-11-13", "two", "success", 0, "Process exited with code 0", ()),
+            ],
+            {"codex-command": 2},
+        ))
+
+    def test_pairing_uses_ids_and_result_dates(self) -> None:
+        from fixtures.evolve import tools_claude as fixture
+
+        first = fixture.result("b", "Exit code -2", True)
+        first["timestamp"] = "2026-11-14T00:30:00+02:00"
+        second = fixture.result("a", "done")
+        second["timestamp"] = "invalid"
+        records = [
+            fixture.call("a", "Bash", {"command": "one"}),
+            fixture.call("b", "Bash", {"command": "two"}),
+            first,
+            second,
+        ]
+        data, offsets = fixture.encode(records)
+        event = transcripts.ToolEvent
+        self.assertEqual(transcripts.tool_events("claude", data), (
+            [
+                event("command", "b", offsets[2], "2026-11-13", "two", "failure", -2, "Exit code -2", ()),
+                event("command", "a", offsets[3], "", "one", "success", None, "done", ()),
+            ],
+            {"claude-bash": 2},
+        ))
+
+
+PV = "99999999-9999-9999-9999-999999999999"
+
+
+def codex_file(cwd, items, session=PV):
+    head = {"timestamp": "2026-11-01T10:00:00.000Z", "type": "session_meta",
+            "payload": {"id": session, "source": "cli", **({"cwd": cwd} if cwd else {})}}
+    body = [{"timestamp": "2026-11-01T10:00:01.000Z", "type": "response_item",
+             "payload": {"type": "message", "role": role, "content": [{"type": kind, "text": t} for t in texts]}}
+            for role, kind, texts in items]
+    return "".join(json.dumps(r) + "\n" for r in [head, *body]).encode()
+
+
+class PrivateCutTest(CaptureTest):
+    def project(self, records):
+        self.put_claude(PV, records)
+        return transcripts.snapshot(self.one("claude", PV), None, set())
+
+    def test_a_tagged_span_is_cut_from_user_and_assistant_turns(self):
+        p = self.project([
+            claude_user("deploy to <private>the acme cluster</private> today", "2026-11-01T10:00:00Z", PV, "u1"),
+            claude_assistant([{"type": "text", "text": "ok <private>acme noted</private> done"}], "2026-11-01T10:00:01Z", PV, "a1"),
+        ])
+        self.assertEqual(turns(p), [("user", "deploy to  today"), ("assistant", "ok  done")])
+        self.assertEqual(p.counts["cut/private"], 2)
+
+    def test_letter_case_and_spaces_in_the_tag_do_not_fail_open(self):
+        p = self.project([claude_user("a <Private>x< /PRIVATE > b", "2026-11-01T10:00:00Z", PV, "u1")])
+        self.assertEqual(turns(p), [("user", "a  b")])
+
+    def test_an_unterminated_tag_cuts_to_the_end(self):
+        p = self.project([claude_user("keep this <private>and never this", "2026-11-01T10:00:00Z", PV, "u1")])
+        self.assertEqual(turns(p), [("user", "keep this")])
+
+    def test_a_lone_closing_tag_cuts_from_the_start(self):
+        p = self.project([claude_user("leaked head</private> kept tail", "2026-11-01T10:00:00Z", PV, "u1")])
+        self.assertEqual(turns(p), [("user", "kept tail")])
+
+    def test_a_message_that_is_only_a_span_yields_no_turn(self):
+        p = self.project([claude_user("<private>all of it</private>", "2026-11-01T10:00:00Z", PV, "u1"),
+                          claude_user("visible", "2026-11-01T10:00:01Z", PV, "u2")])
+        self.assertEqual(turns(p), [("user", "visible")])
+
+    def test_a_span_open_across_the_text_items_of_one_record_cuts_the_middle_item(self):
+        blocks = [{"type": "text", "text": "before <private>first"}, {"type": "image"},
+                  {"type": "text", "text": "middle secret"}, {"type": "text", "text": "last</private> after"}]
+        p = self.project([claude_user(blocks, "2026-11-01T10:00:00Z", PV, "u1"),
+                          claude_user("next record is not inside", "2026-11-01T10:00:01Z", PV, "u2")])
+        self.assertEqual(turns(p), [("user", "before"), ("user", "after"), ("user", "next record is not inside")])
+
+    def test_the_cut_runs_before_the_user_cap(self):
+        text = "<private>" + "s" * (transcripts.USER_CAP + 50) + "</private>tail"
+        p = self.project([claude_user(text, "2026-11-01T10:00:00Z", PV, "u1")])
+        self.assertEqual(turns(p), [("user", "tail")])
+
+    def test_codex_items_are_cut_too(self):
+        path = self.put(f".codex/sessions/2026/11/01/rollout-2026-11-01T10-00-00-{PV}.jsonl", codex_file("/tmp/x", [
+            ("user", "input_text", ["use <private>acme</private> staging"]),
+            ("assistant", "output_text", ["done <private>acme</private>."])]))
+        self.assertTrue(path.exists())
+        p = transcripts.snapshot(self.one("codex", PV), None, set())
+        self.assertEqual(turns(p), [("user", "use  staging"), ("assistant", "done .")])
+
+
+class ExcludeDiscoverTest(CaptureTest):
+    def setUp(self):
+        super().setUp()
+        self.put_claude(PV, [claude_user("hello", "2026-11-01T10:00:00Z", PV, "u1", cwd="/work/client/api")])
+        self.codex_session = "88888888-8888-8888-8888-888888888888"
+        self.put(f".codex/sessions/2026/11/01/rollout-2026-11-01T11-00-00-{self.codex_session}.jsonl",
+                 codex_file("/work/client", [("user", "input_text", ["hello"])], self.codex_session))
+        self.patterns = self.home / "capture-exclude"
+
+    def exclusions(self, text):
+        from memsync.capture import exclude
+
+        self.patterns.write_text(text)
+        return exclude.load(self.patterns, self.home)
+
+    def keys(self, found):
+        return {(t.host, t.session) for t in found}
+
+    def test_without_patterns_both_sessions_are_eligible(self):
+        found, skipped = self.found()
+        self.assertLessEqual({("claude", PV), ("codex", self.codex_session)}, self.keys(found))
+        self.assertNotIn("excluded-project", skipped)
+        self.assertNotIn("no-cwd", skipped)
+
+    def test_an_excluded_project_is_skipped_on_both_hosts(self):
+        found, skipped = self.found(exclude=self.exclusions("/work/client\n"))
+        self.assertFalse({("claude", PV), ("codex", self.codex_session)} & self.keys(found))
+        self.assertEqual(skipped.get("excluded-project"), 2)
+
+    def test_a_session_without_an_absolute_cwd_is_skipped_only_when_patterns_exist(self):
+        nocwd, relative = "77777777-7777-7777-7777-777777777777", "66666666-6666-6666-6666-666666666666"
+        self.put(f".codex/sessions/2026/11/01/rollout-2026-11-01T12-00-00-{nocwd}.jsonl",
+                 codex_file(None, [("user", "input_text", ["hello"])], nocwd))
+        self.put_claude(relative, [claude_user("hello", "2026-11-01T10:00:00Z", relative, "u1", cwd="client")])
+        found, skipped = self.found()
+        self.assertLessEqual({("codex", nocwd), ("claude", relative)}, self.keys(found))
+        found, skipped = self.found(exclude=self.exclusions("/elsewhere\n"))
+        self.assertFalse({("codex", nocwd), ("claude", relative)} & self.keys(found))
+        self.assertEqual(skipped.get("no-cwd"), 2)
+        self.assertIn(("claude", PV), self.keys(found))
 
 
 if __name__ == "__main__":

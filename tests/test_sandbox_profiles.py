@@ -52,7 +52,7 @@ def c1_params(c1: Path) -> dict[str, Path]:
 
 
 def test_claude_profile(scratch_dirs):
-    c1 = scratch_dirs(MEMU / "orca-c1-test")
+    c1 = scratch_dirs(MEMU / "silex-c1-test")
     params = c1_params(c1)
     assert run("probes/c1/claude.sb", params, "/bin/cat", str(c1 / "sentinel.txt")).stdout == "SENTINEL\n"
     assert run("probes/c1/claude.sb", params, "/usr/bin/touch", str(c1 / "written")).returncode == 0
@@ -75,7 +75,7 @@ def test_claude_profile(scratch_dirs):
 
 
 def test_judge_profile(scratch_dirs):
-    c2 = MEMU / "orca-c2-test"
+    c2 = MEMU / "silex-c2-test"
     codex_home = scratch_dirs(c2)
     run_dir = scratch_dirs(c2 / "judge")
     batch = scratch_dirs(run_dir)

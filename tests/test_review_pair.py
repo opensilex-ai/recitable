@@ -54,7 +54,7 @@ def _pair(review: Review, tmp_path: Path, connection, *, loaded: bool = False, s
     lines = []
     open_id = pair.pair(review.lay, app_id="cli_test", repo=review.repo_path, secret_reader=lambda app_id: SECRET,
                         connect_fn=connection, command=_launchctl(tmp_path, loaded), code="123456", seconds=seconds,
-                        out=lines.append, confirm=False)
+                        out=lines.append, confirm=False, home=tmp_path / "home")
     return open_id, lines
 
 
@@ -65,7 +65,20 @@ def test_pairing_refuses_while_the_listener_agent_is_loaded(tmp_path):
         _pair(review, tmp_path, connection, loaded=True)
     assert "listener is loaded" in str(caught.value)
     assert connection.calls == []
-    assert (tmp_path / "launchctl.log").read_text() == f"print gui/{os.getuid()}/ai.opensilex.orca-memory.review-listener\n"
+    assert (tmp_path / "launchctl.log").read_text() == f"print gui/{os.getuid()}/ai.opensilex.silex-memory.review-listener\n"
+    assert not pair.config_path(review.lay).exists()
+
+
+def test_pairing_refuses_while_the_evolve_listener_is_installed(tmp_path):
+    review = Review(tmp_path)
+    connection = FakeConnection([_message("pair 123456")])
+    plist = tmp_path / "home" / "Library" / "LaunchAgents" / "ai.opensilex.silex-memory.evolve-listener.plist"
+    plist.parent.mkdir(parents=True)
+    plist.write_text("x")
+    with pytest.raises(MemsyncError) as caught:
+        _pair(review, tmp_path, connection)
+    assert "evolve Lark listener" in str(caught.value) and "without --lark" in str(caught.value)
+    assert connection.calls == []
     assert not pair.config_path(review.lay).exists()
 
 

@@ -527,5 +527,102 @@ class UnvalidatedPathsTest(unittest.TestCase):
         self.assertEqual(head(b), before)
 
 
+
+class EvolveScopeTest(unittest.TestCase):
+    """archive/ and evolve/ are reviewed, validated and published like records (auto-evolve plan T1)."""
+
+    def setUp(self):
+        self.r = Repo()
+
+    def tearDown(self):
+        self.r.close()
+
+    def evolve_commit(self, repo):
+        from memsync import ontology as on
+        unit = on.Unit("preference", ("silex-memory",), None, "active",
+                       (on.Evidence("aaaa:s1", "r1", "2026-11-01", "silex-memory", "quote"),
+                        on.Evidence("aaaa:s2", "r2", "2026-11-02", "silex-memory", "quote"),
+                        on.Evidence("aaaa:s1", "r1", "2026-11-01", "silex-memory", "model-durable")), "2026-11-14")
+        state = Path(self.r.tmp.name) / "state"
+        state.mkdir(exist_ok=True)
+        store = on.Store(repo, state, "aaaaaaaaaaaa", today="2026-11-14")
+        out = store.apply({repo / "memory/uv.md": doc("Prefer uv", body="Use uv.").encode(),
+                           repo / on.unit_path("memory/uv"): on.dump_unit(unit)}, rule="m1-recurrence")
+        self.assertTrue(out.applied)
+
+    def test_evolve_commit_is_shown_before_yes_with_origin_main(self):
+        b = self.r.b
+        self.evolve_commit(b)
+        self.assertEqual(status(b), "")
+        text = gitsync.publish(b, False, "machine-b")
+        self.assertIn("commits not on origin/main, which --yes pushes:", text)
+        self.assertIn("memsync evolve: m1-recurrence: memory/uv", text)
+        self.assertIn("+++ b/evolve/units/memory/uv.json", text)
+        self.assertIn("+++ b/memory/uv.md", text)
+        gitsync.publish(b, True, "machine-b")
+        self.assertIn('"form": "preference"', self.r.remote_file("evolve/units/memory/uv.json"))
+        self.assertIn("commits not on origin/main: none", gitsync.publish(b, False, "machine-b"))
+
+    def test_evolve_commit_is_shown_before_yes_without_origin_main(self):
+        root = Path(self.r.tmp.name) / "lonely"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        Repo._ident(root)
+        (root / "README.md").write_text("x\n")
+        run(root, "add", "-A")
+        run(root, "commit", "-qm", "seed")
+        self.evolve_commit(root)
+        text = gitsync.publish(root, False, "machine-b")
+        self.assertIn("every commit (no origin/main yet), which --yes pushes:", text)
+        self.assertIn("+++ b/evolve/units/memory/uv.json", text)
+
+    def test_uncommitted_archive_and_evolve_changes_are_reviewed_and_published(self):
+        b = self.r.b
+        (b / "archive" / "memory").mkdir(parents=True)
+        run(b, "mv", "memory/fruit.md", "archive/memory/fruit.md")
+        log = b / "evolve" / "aaaaaaaaaaaa" / "usage.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text('{"type": "use", "id": "0123456789abcdef", "key": "memory/fruit", "kind": "retrieved", "date": "2026-11-13", "session": "claude:abcd1234"}\n')
+        text = gitsync.publish(b, False, "machine-b")
+        self.assertIn("archive/memory/fruit.md", text)
+        self.assertIn("untracked file evolve/aaaaaaaaaaaa/usage.jsonl", text)
+        gitsync.publish(b, True, "machine-b")
+        self.assertEqual(status(b), "")
+        self.assertIn("Persimmon.", self.r.remote_file("archive/memory/fruit.md"))
+        self.assertIn('"kind": "retrieved"', self.r.remote_file("evolve/aaaaaaaaaaaa/usage.jsonl"))
+
+    def test_publish_refuses_an_evolve_file_outside_the_schema(self):
+        b = self.r.b
+        unit = b / "evolve" / "units" / "memory" / "fruit.json"
+        unit.parent.mkdir(parents=True)
+        unit.write_text('{"quote": "the user said so"}\n')
+        before = self.r.remote_head()
+        with self.assertRaises(MemsyncError) as caught:
+            gitsync.publish(b, True, "machine-b")
+        self.assertEqual(caught.exception.code, EXIT_INVALID)
+        self.assertIn("evolve/units/memory/fruit.json", str(caught.exception))
+        self.assertIn("would stop here", gitsync.publish(b, False, "machine-b"))
+        self.assertEqual(self.r.remote_head(), before)
+
+    def test_publish_refuses_a_secret_in_an_action_log_and_an_unknown_file(self):
+        b = self.r.b
+        log = b / "evolve" / "aaaaaaaaaaaa" / "actions.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text('{"rule": "x", "note": "ghp_' + "a" * 24 + '"}\n')
+        with self.assertRaisesRegex(MemsyncError, "secret"):
+            gitsync.publish(b, True, "machine-b")
+        log.unlink()
+        (b / "evolve" / "notes.txt").write_text("free text\n")
+        with self.assertRaisesRegex(MemsyncError, "not a file evolve defines"):
+            gitsync.publish(b, True, "machine-b")
+
+    def test_pull_refuses_uncommitted_evolve_changes(self):
+        b = self.r.b
+        log = b / "evolve" / "aaaaaaaaaaaa" / "usage.jsonl"
+        log.parent.mkdir(parents=True)
+        log.write_text("{}\n")
+        with self.assertRaises(MemsyncError) as caught:
+            gitsync.pull(b)
+        self.assertEqual(caught.exception.code, EXIT_DIRTY)
+
 if __name__ == "__main__":
     unittest.main()

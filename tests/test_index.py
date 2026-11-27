@@ -115,7 +115,7 @@ class RebuildTest(unittest.TestCase):
         entry = next(e for e in records.scan(self.f.repo) if e.record.name == "fruit")
         self.assertEqual(row[0], entry.tagged_description())
         self.assertEqual(row[1], entry.record.body.strip())
-        self.assertIn("[orca-memory memory/fruit @", row[0])
+        self.assertIn("[silex-memory memory/fruit @", row[0])
 
     def test_change_and_rebuild(self):
         self.f.rebuild()
